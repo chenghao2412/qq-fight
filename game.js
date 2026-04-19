@@ -89,6 +89,108 @@ class SpatialGrid {
     }
 }
 
+// 声音系统
+class SoundSystem {
+    constructor() {
+        this.audioContext = null;
+        this.enabled = true;
+        this.volume = 0.3;
+        this.initialized = false;
+    }
+
+    init() {
+        if (this.initialized) return;
+        try {
+            this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            this.initialized = true;
+        } catch (e) {
+            console.warn('Web Audio API not supported');
+        }
+    }
+
+    resume() {
+        if (this.audioContext && this.audioContext.state === 'suspended') {
+            this.audioContext.resume();
+        }
+    }
+
+    setEnabled(enabled) {
+        this.enabled = enabled;
+    }
+
+    toggle() {
+        this.enabled = !this.enabled;
+        return this.enabled;
+    }
+
+    setVolume(volume) {
+        this.volume = Math.max(0, Math.min(1, volume));
+    }
+
+    playTone(frequency, duration, type = 'sine', volumeMultiplier = 1) {
+        if (!this.enabled || !this.audioContext) return;
+
+        const oscillator = this.audioContext.createOscillator();
+        const gainNode = this.audioContext.createGain();
+
+        oscillator.connect(gainNode);
+        gainNode.connect(this.audioContext.destination);
+
+        oscillator.frequency.value = frequency;
+        oscillator.type = type;
+
+        const volume = this.volume * volumeMultiplier;
+        gainNode.gain.setValueAtTime(volume, this.audioContext.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioContext.currentTime + duration);
+
+        oscillator.start(this.audioContext.currentTime);
+        oscillator.stop(this.audioContext.currentTime + duration);
+    }
+
+    playEatSound() {
+        this.playTone(600, 0.1, 'sine', 0.5);
+        setTimeout(() => this.playTone(800, 0.08, 'sine', 0.3), 50);
+    }
+
+    playEjectSound() {
+        this.playTone(200, 0.15, 'sawtooth', 0.3);
+        this.playTone(150, 0.1, 'square', 0.2);
+    }
+
+    playSplitSound() {
+        this.playTone(300, 0.1, 'square', 0.4);
+        this.playTone(400, 0.08, 'square', 0.3);
+        setTimeout(() => this.playTone(500, 0.06, 'square', 0.2), 30);
+    }
+
+    playDeathSound() {
+        this.playTone(400, 0.1, 'sine', 0.5);
+        this.playTone(300, 0.1, 'sine', 0.5);
+        this.playTone(200, 0.15, 'sine', 0.5);
+        this.playTone(100, 0.2, 'sine', 0.4);
+    }
+
+    playKillSound() {
+        this.playTone(400, 0.1, 'sine', 0.4);
+        setTimeout(() => this.playTone(600, 0.1, 'sine', 0.4), 80);
+        setTimeout(() => this.playTone(800, 0.15, 'sine', 0.5), 160);
+    }
+
+    playVictorySound() {
+        const notes = [523, 659, 784, 1047];
+        notes.forEach((freq, i) => {
+            setTimeout(() => this.playTone(freq, 0.2, 'sine', 0.5), i * 150);
+        });
+    }
+
+    playGameOverSound() {
+        const notes = [400, 350, 300, 200];
+        notes.forEach((freq, i) => {
+            setTimeout(() => this.playTone(freq, 0.25, 'sine', 0.5), i * 200);
+        });
+    }
+}
+
 // 粒子类
 class Particle {
     constructor(x, y, vx, vy, color, size, lifetime) {
@@ -954,6 +1056,10 @@ class Game {
         // 暂停状态
         this.isPaused = false;
 
+        // 声音系统
+        this.sound = new SoundSystem();
+        this.eatSoundCooldown = 0;
+
         // 屏幕效果状态
         this.screenShake = { x: 0, y: 0, intensity: 0, duration: 0 };
         this.screenFlash = { alpha: 0, color: '#ff0000', duration: 0 };
@@ -1013,6 +1119,8 @@ class Game {
         });
 
         document.getElementById('start-btn').addEventListener('click', () => {
+            this.sound.init();
+            this.sound.resume();
             const name = document.getElementById('player-name').value.trim() || '玩家';
             const mode = document.querySelector('input[name="game-mode"]:checked').value;
             this.startGame(name, mode);
@@ -1107,6 +1215,13 @@ class Game {
         document.getElementById('end-recharge-btn').addEventListener('click', () => {
             this.openRechargeWindow();
         });
+
+        // 音效开关
+        document.getElementById('sound-toggle').addEventListener('click', () => {
+            this.sound.init();
+            const enabled = this.sound.toggle();
+            document.getElementById('sound-toggle').textContent = enabled ? '🔊' : '🔇';
+        });
     }
 
     updateModeSettings() {
@@ -1176,6 +1291,8 @@ class Game {
         }
 
         this.gameRunning = true;
+        this.sound.init();
+        this.sound.resume();
         this.startTime = Date.now();
     }
 
@@ -1215,10 +1332,12 @@ class Game {
         if (victory) {
             endReasonEl.textContent = '🎉 胜利！所有敌人已被消灭！';
             endReasonEl.style.color = '#4ecdc4';
+            this.sound.playVictorySound();
         } else if (this.timedMode && this.timeLeft <= 0) {
             endReasonEl.textContent = '⏰ 时间已到！';
             endReasonEl.style.color = '#f7dc6f';
         } else {
+            this.sound.playGameOverSound();
             endReasonEl.textContent = '游戏结束';
             endReasonEl.style.color = '#ff6b6b';
         }
@@ -1343,6 +1462,10 @@ class Game {
                     const dist = Utils.getDistance(cell, food);
                     if (dist < radius + food.radius) {
                         cell.mass += food.mass * 0.5;
+                        if (this.eatSoundCooldown <= 0) {
+                            this.sound.playEatSound();
+                            this.eatSoundCooldown = 100;
+                        }
                         food.x = Utils.randomRange(0, CONFIG.MAP_WIDTH);
                         food.y = Utils.randomRange(0, CONFIG.MAP_HEIGHT);
                         food.radius = Utils.massToRadius(food.mass);
@@ -1379,6 +1502,9 @@ class Game {
                             // 记录消灭数
                             if (otherCell.mass < 1 && !other.isPlayer) {
                                 blob.enemiesDefeated++;
+                                if (blob.isPlayer) {
+                                    this.sound.playKillSound();
+                                }
                                 if (!blob.isPlayer) {
                                     eliminatedBots.push(other);
                                 }
@@ -1416,6 +1542,7 @@ class Game {
         }
 
         if (this.player && this.player.eliminated) {
+            this.sound.playDeathSound();
             this.triggerFlash('#ff0000', 200);
             this.gameOver(false);
         }
@@ -1508,6 +1635,7 @@ class Game {
 
         // 更新粒子系统
         this.particles.update(dt);
+        if (this.eatSoundCooldown > 0) this.eatSoundCooldown -= dt;
 
         // 长按吐球
         if (this.isEjecting && this.player && !this.player.eliminated) {
@@ -1520,6 +1648,7 @@ class Game {
                 const ejected = this.player.eject(targetX, targetY);
                 if (ejected.length > 0) {
                     this.ejectedMasses.push(...ejected);
+                    this.sound.playEjectSound();
                     this.ejectCooldown = 200;
                 }
             }
@@ -1562,6 +1691,7 @@ class Game {
             }
             this.triggerShake(3, 100);
             this.triggerZoom(1.03, 150);
+            this.sound.playSplitSound();
         }
         this.lastPlayerCellCount = this.player ? this.player.cells.length : 0;
 
