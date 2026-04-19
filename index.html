@@ -21,6 +21,12 @@
                     <label>
                         <input type="radio" name="game-mode" value="timed"> 计时模式
                     </label>
+                    <label>
+                        <input type="radio" name="game-mode" value="team"> 团队对战
+                    </label>
+                    <label>
+                        <input type="radio" name="game-mode" value="challenge"> 限时挑战
+                    </label>
                 </div>
                 <div id="timed-settings" class="hidden">
                     <label>时间（秒）：<input type="number" id="timed-duration" value="60" min="30" max="300" step="10"></label>
@@ -28,6 +34,12 @@
                 </div>
                 <div id="survival-settings" class="hidden">
                     <label>敌人数量：<input type="number" id="bot-count" value="15" min="5" max="50"></label>
+                </div>
+                <div id="team-settings" class="hidden">
+                    <p>红队：玩家 + 2 Bots<br>蓝队：3 Bots</p>
+                </div>
+                <div id="challenge-settings" class="hidden">
+                    <label>目标质量：<input type="number" id="challenge-target" value="1000" min="100"></label>
                 </div>
                 <button id="start-btn">开始游戏</button>
                 <button id="start-recharge-btn" style="margin-top: 10px; padding: 10px 20px; font-size: 0.9em; background: rgba(255,255,255,0.1); border: none; border-radius: 8px; color: #aaa; cursor: pointer;">充值窗口</button>

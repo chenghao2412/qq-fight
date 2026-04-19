@@ -26,6 +26,13 @@ const CONFIG = {
     DEFAULT_SPAWN_INTERVAL: 3000
 };
 
+const GAME_MODES = {
+    survival: { name: '生存模式', hasTimer: false },
+    timed: { name: '计时模式', hasTimer: true },
+    team: { name: '团队对战', hasTimer: false },
+    challenge: { name: '限时挑战', hasTimer: true, targetMass: 1000 }
+};
+
 // 工具函数
 const Utils = {
     randomRange: (min, max) => Math.random() * (max - min) + min,
@@ -1056,6 +1063,9 @@ class Game {
         this.timedDuration = CONFIG.DEFAULT_TIMED_DURATION;
         this.spawnInterval = CONFIG.DEFAULT_SPAWN_INTERVAL;
         this.botCount = CONFIG.DEFAULT_BOT_COUNT;
+        this.teamMode = false;
+        this.challengeMode = false;
+        this.challengeTarget = 1000;
 
         this.timeLeft = this.timedDuration;
         this.enemySpawnTimer = 0;
@@ -1287,13 +1297,22 @@ class Game {
         const mode = document.querySelector('input[name="game-mode"]:checked').value;
         const timedSettings = document.getElementById('timed-settings');
         const survivalSettings = document.getElementById('survival-settings');
+        const teamSettings = document.getElementById('team-settings');
+        const challengeSettings = document.getElementById('challenge-settings');
+
+        timedSettings.classList.add('hidden');
+        survivalSettings.classList.add('hidden');
+        teamSettings.classList.add('hidden');
+        challengeSettings.classList.add('hidden');
 
         if (mode === 'timed') {
             timedSettings.classList.remove('hidden');
-            survivalSettings.classList.add('hidden');
-        } else {
-            timedSettings.classList.add('hidden');
+        } else if (mode === 'survival') {
             survivalSettings.classList.remove('hidden');
+        } else if (mode === 'team') {
+            teamSettings.classList.remove('hidden');
+        } else if (mode === 'challenge') {
+            challengeSettings.classList.remove('hidden');
         }
     }
 
@@ -1322,7 +1341,17 @@ class Game {
             this.timedDuration = parseInt(document.getElementById('timed-duration').value) || CONFIG.DEFAULT_TIMED_DURATION;
             this.spawnInterval = (parseInt(document.getElementById('spawn-interval').value) || 3) * 1000;
             this.botCount = CONFIG.DEFAULT_BOT_COUNT;
+        } else if (mode === 'team') {
+            this.teamMode = true;
+            this.botCount = 5;
+        } else if (mode === 'challenge') {
+            this.challengeMode = true;
+            this.challengeTarget = parseInt(document.getElementById('challenge-target').value) || 1000;
+            this.timedDuration = 120;
+            this.timedMode = true;
         } else {
+            this.teamMode = false;
+            this.challengeMode = false;
             this.botCount = parseInt(document.getElementById('bot-count').value) || CONFIG.DEFAULT_BOT_COUNT;
         }
 
@@ -1358,6 +1387,38 @@ class Game {
         this.sound.init();
         this.sound.resume();
         this.startTime = Date.now();
+
+        if (this.teamMode) {
+            this.assignTeams();
+        }
+    }
+
+    assignTeams() {
+        this.teams = { red: [], blue: [] };
+
+        // 玩家在红队
+        if (this.player) {
+            this.player.team = 'red';
+            this.player.color = '#FF6B6B';
+            this.teams.red.push(this.player);
+        }
+
+        // 分配 Bots
+        const bots = this.blobs.filter(b => !b.isPlayer);
+        const redCount = Math.ceil(bots.length / 2);
+        const blueCount = bots.length - redCount;
+
+        bots.slice(0, redCount).forEach(bot => {
+            bot.team = 'red';
+            bot.color = '#FF6B6B';
+            this.teams.red.push(bot);
+        });
+
+        bots.slice(redCount).forEach(bot => {
+            bot.team = 'blue';
+            bot.color = '#4ECDC4';
+            this.teams.blue.push(bot);
+        });
     }
 
     createBot() {
@@ -1377,10 +1438,15 @@ class Game {
     }
 
     checkWinCondition() {
-        // 生存模式：检查是否还有敌人
+        if (this.teamMode) {
+            const redAlive = this.teams.red.filter(b => !b.eliminated).length;
+            const blueAlive = this.teams.blue.filter(b => !b.eliminated).length;
+            if (redAlive === 0) return 'blue';
+            if (blueAlive === 0) return 'red';
+            return null;
+        }
         const activeBots = this.blobs.filter(b => !b.isPlayer && !b.eliminated);
         if (activeBots.length === 0 && this.blobs.length > 0) {
-            // 所有敌人被消灭，玩家胜利
             return true;
         }
         return false;
@@ -1389,23 +1455,42 @@ class Game {
     gameOver(victory = false) {
         this.gameRunning = false;
 
+        if (this.teamMode) {
+            const winner = this.checkWinCondition();
+            if (winner === 'red') {
+                victory = true;
+            }
+        }
+
         const rank = this.getRank();
         const survivalTime = ((Date.now() - this.startTime) / 1000).toFixed(1);
 
         const endReasonEl = document.getElementById('end-reason');
         if (victory) {
-            endReasonEl.textContent = '🎉 胜利！所有敌人已被消灭！';
+            if (this.challengeMode) {
+                endReasonEl.textContent = '🎉 挑战成功！达到目标质量！';
+            } else if (this.teamMode) {
+                endReasonEl.textContent = '🎉 红队胜利！';
+            } else {
+                endReasonEl.textContent = '🎉 胜利！所有敌人已被消灭！';
+            }
             endReasonEl.style.color = '#4ecdc4';
             this.sound.playVictorySound();
             this.stats.totalWins++;
             this.stats.consecutiveWins++;
             this.checkAchievements();
             this.showAchievementNotification();
-        } else if (this.timedMode && this.timeLeft <= 0) {
-            endReasonEl.textContent = '⏰ 时间已到！';
-            endReasonEl.style.color = '#f7dc6f';
-            this.stats.consecutiveWins = 0;
         } else {
+            if (this.challengeMode) {
+                endReasonEl.textContent = '⏰ 时间结束，未达目标';
+                endReasonEl.style.color = '#f7dc6f';
+            } else {
+                endReasonEl.textContent = '游戏结束';
+                endReasonEl.style.color = '#ff6b6b';
+            }
+            this.stats.consecutiveWins = 0;
+            this.stats.timesEliminated++;
+        }
             this.sound.playGameOverSound();
             endReasonEl.textContent = '游戏结束';
             endReasonEl.style.color = '#ff6b6b';
@@ -1667,17 +1752,29 @@ class Game {
         this.lastFpsTime = now;
 
         const list = document.getElementById('leaderboard-list');
-        const sorted = [...this.blobs]
-            .filter(b => !b.eliminated)
-            .sort((a, b) => b.totalMass - a.totalMass)
-            .slice(0, 10);
-
-        list.innerHTML = sorted.map((blob, i) => `
-            <li style="${blob === this.player ? 'background: rgba(74, 158, 255, 0.5);' : ''}">
-                <span>${i + 1}. ${blob.name}</span>
-                <span>${Math.floor(blob.totalMass)}</span>
-            </li>
-        `).join('');
+        if (this.teamMode) {
+            let html = '<li style="background:#FF6B6B;">红队</li>';
+            const redSorted = this.teams.red.filter(b => !b.eliminated).sort((a, b) => b.totalMass - a.totalMass);
+            redSorted.forEach((blob, i) => {
+                html += `<li style="${blob === this.player ? 'background:rgba(255,107,107,0.5);' : ''}">
+                    <span>${i + 1}. ${blob.name}</span><span>${Math.floor(blob.totalMass)}</span></li>`;
+            });
+            html += '<li style="background:#4ECDC4;">蓝队</li>';
+            const blueSorted = this.teams.blue.filter(b => !b.eliminated).sort((a, b) => b.totalMass - a.totalMass);
+            blueSorted.forEach((blob, i) => {
+                html += `<li style="${blob === this.player ? 'background:rgba(78,205,196,0.5);' : ''}">
+                    <span>${i + 1}. ${blob.name}</span><span>${Math.floor(blob.totalMass)}</span></li>`;
+            });
+            list.innerHTML = html;
+        } else {
+            const sorted = [...this.blobs].filter(b => !b.eliminated).sort((a, b) => b.totalMass - a.totalMass).slice(0, 10);
+            list.innerHTML = sorted.map((blob, i) => `
+                <li style="${blob === this.player ? 'background: rgba(74, 158, 255, 0.5);' : ''}">
+                    <span>${i + 1}. ${blob.name}</span>
+                    <span>${Math.floor(blob.totalMass)}</span>
+                </li>
+            `).join('');
+        }
 
         document.getElementById('mass').textContent = Math.floor(this.player.totalMass);
         document.getElementById('rank').textContent = this.getRank() + ' / ' + this.blobs.filter(b => !b.eliminated).length;
@@ -1724,6 +1821,7 @@ class Game {
             // 玩家之间的碰撞
             for (const other of this.blobs) {
                 if (other === blob || other.eliminated) continue;
+                if (this.teamMode && blob.team && blob.team === other.team) continue;
 
                 for (const cell of blob.cells) {
                     for (const otherCell of other.cells) {
@@ -1804,6 +1902,14 @@ class Game {
 
         // 计时模式逻辑
         if (this.timedMode) {
+            // 挑战模式目标检测
+            if (this.challengeMode && this.player && !this.player.eliminated) {
+                if (this.player.totalMass >= this.challengeTarget) {
+                    this.gameOver(true);
+                    return;
+                }
+            }
+
             this.timeLeft -= dt / 1000;
             if (this.timeLeft <= 0) {
                 this.timeLeft = 0;
