@@ -951,6 +951,9 @@ class Game {
         // 网格脉动
         this.gridPulse = 0;
 
+        // 暂停状态
+        this.isPaused = false;
+
         // 屏幕效果状态
         this.screenShake = { x: 0, y: 0, intensity: 0, duration: 0 };
         this.screenFlash = { alpha: 0, color: '#ff0000', duration: 0 };
@@ -1018,6 +1021,91 @@ class Game {
         document.getElementById('restart-btn').addEventListener('click', () => {
             document.getElementById('game-over-menu').classList.add('hidden');
             document.getElementById('start-menu').classList.remove('hidden');
+        });
+
+        // ESC 暂停功能
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (!this.gameRunning) return;
+                if (this.isPaused) {
+                    this.closePauseMenu();
+                    this.closeRechargeWindow();
+                } else {
+                    this.openPauseMenu();
+                }
+            }
+        });
+
+        // 充值窗口事件
+        document.getElementById('recharge-close').addEventListener('click', () => {
+            this.closeRechargeWindow();
+        });
+
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById('recharge-' + btn.dataset.tab).classList.add('active');
+            });
+        });
+
+        document.getElementById('recharge-confirm').addEventListener('click', () => {
+            const input = document.getElementById('recharge-input');
+            const amount = parseInt(input.value) || 10;
+            this.addMass(amount);
+        });
+
+        document.querySelectorAll('.quick-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const amount = parseInt(btn.dataset.amount);
+                this.addMass(amount);
+            });
+        });
+
+        document.getElementById('recharge-pay-btn').addEventListener('click', () => {
+            alert('付费功能正在开发中...');
+        });
+
+        document.getElementById('recharge-ad-btn').addEventListener('click', () => {
+            alert('广告功能正在开发中...');
+        });
+
+        // 暂停菜单事件
+        document.getElementById('resume-btn').addEventListener('click', () => {
+            this.closePauseMenu();
+        });
+
+        document.getElementById('pause-recharge-btn').addEventListener('click', () => {
+            this.closePauseMenu();
+            this.openRechargeWindow();
+        });
+
+        document.getElementById('pause-restart-btn').addEventListener('click', () => {
+            this.closePauseMenu();
+            document.getElementById('game-over-menu').classList.add('hidden');
+            document.getElementById('start-menu').classList.remove('hidden');
+            document.getElementById('game-canvas').style.display = 'none';
+            document.getElementById('game-ui').style.display = 'none';
+            this.reset();
+        });
+
+        document.getElementById('main-menu-btn').addEventListener('click', () => {
+            this.closePauseMenu();
+            document.getElementById('game-over-menu').classList.add('hidden');
+            document.getElementById('start-menu').classList.remove('hidden');
+            document.getElementById('game-canvas').style.display = 'none';
+            document.getElementById('game-ui').style.display = 'none';
+            this.reset();
+        });
+
+        // 充值入口按钮事件
+        document.getElementById('start-recharge-btn').addEventListener('click', () => {
+            this.openRechargeWindow();
+        });
+
+        document.getElementById('end-recharge-btn').addEventListener('click', () => {
+            this.openRechargeWindow();
         });
     }
 
@@ -1173,6 +1261,53 @@ class Game {
         this.screenZoom.duration = duration;
     }
 
+    openRechargeWindow() {
+        const window = document.getElementById('recharge-window');
+        if (window) {
+            window.classList.remove('hidden');
+            this.updateRechargeMassDisplay();
+        }
+    }
+
+    closeRechargeWindow() {
+        const window = document.getElementById('recharge-window');
+        if (window) {
+            window.classList.add('hidden');
+        }
+    }
+
+    updateRechargeMassDisplay() {
+        const massEl = document.getElementById('recharge-mass');
+        if (massEl && this.player) {
+            massEl.textContent = Math.floor(this.player.totalMass);
+        }
+    }
+
+    addMass(amount) {
+        if (!this.player || this.player.eliminated) return;
+        for (const cell of this.player.cells) {
+            cell.mass += amount;
+        }
+        this.player.updateMassProperties();
+        this.updateRechargeMassDisplay();
+    }
+
+    openPauseMenu() {
+        this.isPaused = true;
+        const pauseMenu = document.getElementById('pause-menu');
+        if (pauseMenu) {
+            pauseMenu.classList.remove('hidden');
+        }
+    }
+
+    closePauseMenu() {
+        this.isPaused = false;
+        const pauseMenu = document.getElementById('pause-menu');
+        if (pauseMenu) {
+            pauseMenu.classList.add('hidden');
+        }
+    }
+
     updateLeaderboard() {
         const now = performance.now();
         if (now - this.lastFpsTime < 500) return;
@@ -1292,6 +1427,8 @@ class Game {
         this.lastTime = now;
 
         if (!this.gameRunning) return;
+
+        if (this.isPaused) return;
 
         // 重建食物网格供 AI 使用
         this.foodGrid.clear();

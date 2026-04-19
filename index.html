@@ -30,6 +30,7 @@
                     <label>敌人数量：<input type="number" id="bot-count" value="15" min="5" max="50"></label>
                 </div>
                 <button id="start-btn">开始游戏</button>
+                <button id="start-recharge-btn" style="margin-top: 10px; padding: 10px 20px; font-size: 0.9em; background: rgba(255,255,255,0.1); border: none; border-radius: 8px; color: #aaa; cursor: pointer;">充值窗口</button>
             </div>
             <div class="instructions">
                 <h3>游戏说明</h3>
@@ -75,9 +76,59 @@
             <p>存活时间：<strong id="survival-time">-</strong></p>
             <p id="enemies-defeated" class="hidden">消灭敌人：<strong id="defeated-count">-</strong></p>
             <button id="restart-btn">再来一局</button>
+            <button id="end-recharge-btn" style="margin-top: 10px; padding: 10px 20px; font-size: 0.9em; background: rgba(255,255,255,0.1); border: none; border-radius: 8px; color: #aaa; cursor: pointer;">充值窗口</button>
         </div>
     </div>
 
     <script src="game.js"></script>
+
+    <!-- 充值窗口 -->
+    <div id="recharge-window" class="hidden">
+        <div class="recharge-header">
+            <h3>充值窗口</h3>
+            <button id="recharge-close">×</button>
+        </div>
+        <div class="recharge-tabs">
+            <button class="tab-btn active" data-tab="test">测试</button>
+            <button class="tab-btn" data-tab="pay">付费</button>
+            <button class="tab-btn" data-tab="ad">广告</button>
+        </div>
+        <div class="recharge-content">
+            <!-- 测试模式 -->
+            <div id="recharge-test" class="tab-content active">
+                <p class="recharge-mass-display">当前质量：<span id="recharge-mass">0</span></p>
+                <input type="number" id="recharge-input" placeholder="输入增加数量" min="1" value="10">
+                <button id="recharge-confirm">确认充值</button>
+                <div class="quick-btns">
+                    <button class="quick-btn" data-amount="10">+10</button>
+                    <button class="quick-btn" data-amount="50">+50</button>
+                    <button class="quick-btn" data-amount="100">+100</button>
+                    <button class="quick-btn" data-amount="500">+500</button>
+                </div>
+            </div>
+            <!-- 付费模式 -->
+            <div id="recharge-pay" class="tab-content">
+                <p class="recharge-notice">暂未开放</p>
+                <p>付费功能正在开发中...</p>
+                <button id="recharge-pay-btn" class="recharge-disabled">了解付费方案</button>
+            </div>
+            <!-- 广告模式 -->
+            <div id="recharge-ad" class="tab-content">
+                <p class="recharge-notice">暂未开放</p>
+                <p>广告功能正在开发中...</p>
+                <button id="recharge-ad-btn" class="recharge-disabled">观看广告</button>
+                <p class="recharge-ad-remaining">今日剩余：∞ 次（未连接）</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 暂停菜单 -->
+    <div id="pause-menu" class="hidden">
+        <h2>游戏暂停</h2>
+        <button id="resume-btn">继续游戏</button>
+        <button id="pause-recharge-btn">充值窗口</button>
+        <button id="pause-restart-btn">重新开始</button>
+        <button id="main-menu-btn">返回主菜单</button>
+    </div>
 </body>
 </html>

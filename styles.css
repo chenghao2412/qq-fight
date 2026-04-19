@@ -316,3 +316,215 @@ body {
     background-size: 50px 50px;
     pointer-events: none;
 }
+
+/* 充值窗口 */
+#recharge-window {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    padding: 25px;
+    border-radius: 15px;
+    color: white;
+    z-index: 200;
+    min-width: 320px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+.recharge-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.recharge-header h3 {
+    margin: 0;
+    color: #4a9eff;
+}
+
+#recharge-close {
+    background: none;
+    border: none;
+    color: #aaa;
+    font-size: 24px;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+}
+
+#recharge-close:hover {
+    color: #ff6b6b;
+}
+
+.recharge-tabs {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+.tab-btn {
+    flex: 1;
+    padding: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    border: none;
+    border-radius: 8px;
+    color: #aaa;
+    cursor: pointer;
+    font-size: 14px;
+    transition: all 0.2s;
+}
+
+.tab-btn:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.tab-btn.active {
+    background: #4a9eff;
+    color: white;
+}
+
+.tab-content {
+    display: none;
+}
+
+.tab-content.active {
+    display: block;
+}
+
+.recharge-mass-display {
+    margin-bottom: 15px;
+    font-size: 16px;
+}
+
+.recharge-mass-display span {
+    color: #4a9eff;
+    font-weight: bold;
+}
+
+#recharge-input {
+    width: 100%;
+    padding: 12px 15px;
+    border: 2px solid #333;
+    border-radius: 8px;
+    background: #1a1a2e;
+    color: white;
+    font-size: 16px;
+    margin-bottom: 15px;
+    box-sizing: border-box;
+}
+
+#recharge-input:focus {
+    border-color: #4a9eff;
+    outline: none;
+}
+
+#recharge-confirm {
+    width: 100%;
+    padding: 12px;
+    background: linear-gradient(135deg, #4a9eff, #0066ff);
+    border: none;
+    border-radius: 8px;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+    margin-bottom: 15px;
+}
+
+#recharge-confirm:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 15px rgba(74, 158, 255, 0.4);
+}
+
+.quick-btns {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+}
+
+.quick-btn {
+    padding: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    border: none;
+    border-radius: 8px;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.quick-btn:hover {
+    background: rgba(74, 158, 255, 0.3);
+}
+
+.recharge-notice {
+    font-size: 20px;
+    color: #f7dc6f;
+    margin-bottom: 10px;
+}
+
+#recharge-pay, #recharge-ad {
+    text-align: center;
+}
+
+#recharge-pay p, #recharge-ad p {
+    color: #aaa;
+    margin: 10px 0;
+}
+
+.recharge-disabled {
+    padding: 12px 24px;
+    background: rgba(255, 255, 255, 0.1);
+    border: none;
+    border-radius: 8px;
+    color: #666;
+    cursor: not-allowed;
+    font-size: 14px;
+}
+
+.recharge-ad-remaining {
+    margin-top: 20px;
+    font-size: 14px;
+}
+
+/* 暂停菜单 */
+#pause-menu {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    padding: 30px 50px;
+    border-radius: 15px;
+    text-align: center;
+    z-index: 200;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+#pause-menu h2 {
+    margin: 0 0 20px 0;
+    color: #4a9eff;
+}
+
+#pause-menu button {
+    display: block;
+    width: 100%;
+    padding: 12px 24px;
+    margin: 10px 0;
+    background: linear-gradient(135deg, #4a9eff, #0066ff);
+    border: none;
+    border-radius: 8px;
+    color: white;
+    cursor: pointer;
+    font-size: 16px;
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+
+#pause-menu button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 15px rgba(74, 158, 255, 0.4);
+}
+
+#pause-menu button:first-of-type {
+    margin-top: 0;
+}
