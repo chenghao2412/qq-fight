@@ -43,6 +43,7 @@
                 </div>
                 <button id="start-btn">开始游戏</button>
                 <button id="start-recharge-btn" style="margin-top: 10px; padding: 10px 20px; font-size: 0.9em; background: rgba(255,255,255,0.1); border: none; border-radius: 8px; color: #aaa; cursor: pointer;">充值窗口</button>
+                <button id="skin-btn" style="margin-top: 10px; padding: 10px 20px; font-size: 0.9em; background: rgba(255,255,255,0.1); border: none; border-radius: 8px; color: #aaa; cursor: pointer;">皮肤</button>
             </div>
             <div class="instructions">
                 <h3>游戏说明</h3>
@@ -112,6 +113,18 @@
             <p id="enemies-defeated" class="hidden">消灭敌人：<strong id="defeated-count">-</strong></p>
             <button id="restart-btn">再来一局</button>
             <button id="end-recharge-btn" style="margin-top: 10px; padding: 10px 20px; font-size: 0.9em; background: rgba(255,255,255,0.1); border: none; border-radius: 8px; color: #aaa; cursor: pointer;">充值窗口</button>
+        </div>
+    </div>
+
+    <!-- 皮肤选择窗口 -->
+    <div id="skin-window" class="hidden">
+        <div class="skin-header">
+            <h3>皮肤</h3>
+            <button id="skin-close">×</button>
+        </div>
+        <div id="skin-list"></div>
+        <div class="skin-preview">
+            <div id="skin-preview-ball"></div>
         </div>
     </div>
 

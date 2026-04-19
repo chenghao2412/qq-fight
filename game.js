@@ -26,6 +26,17 @@ const CONFIG = {
     DEFAULT_SPAWN_INTERVAL: 3000
 };
 
+const SKINS = {
+    default: { id: 'default', name: '默认', color: '#4a9eff', unlocked: true, gradient: null },
+    classicRed: { id: 'classicRed', name: '经典红', color: '#FF6B6B', unlocked: false, requirement: { type: 'games', count: 5 }, gradient: null },
+    emeraldGreen: { id: 'emeraldGreen', name: '翡翠绿', color: '#4ECDC4', unlocked: false, requirement: { type: 'wins', count: 3 }, gradient: null },
+    royalPurple: { id: 'royalPurple', name: '皇家紫', color: '#DDA0DD', unlocked: false, requirement: { type: 'maxMass', count: 500 }, gradient: null },
+    gold: { id: 'gold', name: '黄金', color: '#FFD700', unlocked: false, requirement: { type: 'achievements', count: 5 }, gradient: null },
+    galaxy: { id: 'galaxy', name: '银河', color: '#6B5B95', unlocked: false, requirement: { type: 'achievement', id: 'mass1000' }, gradient: ['#4a9eff', '#DDA0DD'] },
+    fire: { id: 'fire', name: '火焰', color: '#FF4500', unlocked: false, requirement: { type: 'ad', count: 1 }, gradient: ['#FF4500', '#FFD700'] },
+    ice: { id: 'ice', name: '冰霜', color: '#00CED1', unlocked: false, requirement: { type: 'pay', count: 1 }, gradient: ['#00CED1', '#E0FFFF'] }
+};
+
 const GAME_MODES = {
     survival: { name: '生存模式', hasTimer: false },
     timed: { name: '计时模式', hasTimer: true },
@@ -642,7 +653,14 @@ class Blob {
 
             ctx.beginPath();
             ctx.arc(screenX, screenY, radius, 0, Math.PI * 2);
-            ctx.fillStyle = this.color;
+            let fillStyle = this.color;
+            if (this.skinGradient && this.isPlayer) {
+                const gradient = ctx.createRadialGradient(screenX - radius * 0.3, screenY - radius * 0.3, 0, screenX, screenY, radius);
+                gradient.addColorStop(0, this.skinGradient[0]);
+                gradient.addColorStop(1, this.skinGradient[1]);
+                fillStyle = gradient;
+            }
+            ctx.fillStyle = fillStyle;
             ctx.fill();
 
             ctx.strokeStyle = 'rgba(0,0,0,0.2)';
@@ -1067,6 +1085,10 @@ class Game {
         this.challengeMode = false;
         this.challengeTarget = 1000;
 
+        this.skins = { ...SKINS };
+        this.currentSkin = 'default';
+        this.stats.maxMassEver = 0;
+
         this.timeLeft = this.timedDuration;
         this.enemySpawnTimer = 0;
 
@@ -1291,6 +1313,15 @@ class Game {
         document.getElementById('achievement-close').addEventListener('click', () => {
             this.closeAchievementWindow();
         });
+
+        // 皮肤按钮
+        document.getElementById('skin-btn').addEventListener('click', () => {
+            this.openSkinWindow();
+        });
+
+        document.getElementById('skin-close').addEventListener('click', () => {
+            this.closeSkinWindow();
+        });
     }
 
     updateModeSettings() {
@@ -1364,6 +1395,15 @@ class Game {
         const pos = Utils.randomPosition();
         this.player = new Blob(playerName, pos.x, pos.y, '#4a9eff', true);
         this.blobs.push(this.player);
+
+        // Apply skin
+        if (this.player) {
+            const skin = this.skins[this.currentSkin];
+            if (skin && skin.unlocked) {
+                this.player.color = skin.color;
+                this.player.skinGradient = skin.gradient || null;
+            }
+        }
 
         for (let i = 0; i < this.botCount; i++) {
             this.blobs.push(this.createBot());
@@ -1462,6 +1502,14 @@ class Game {
             }
         }
 
+        // 更新最大质量记录
+        if (this.player) {
+            this.stats.maxMassEver = Math.max(this.stats.maxMassEver || 0, this.player.totalMass);
+        }
+
+        // 检测皮肤解锁
+        this.checkSkinUnlocks();
+
         const rank = this.getRank();
         const survivalTime = ((Date.now() - this.startTime) / 1000).toFixed(1);
 
@@ -1556,6 +1604,43 @@ class Game {
         if (this.player && this.player.totalMass >= 1000) this.unlockAchievement('mass1000');
         if (s.timesEliminated >= 10 && s.totalWins > 0) this.unlockAchievement('comeback');
         if (s.consecutiveWins >= 3) this.unlockAchievement('streak3');
+    }
+
+    checkSkinUnlocks() {
+        for (const id in this.skins) {
+            const skin = this.skins[id];
+            if (skin.unlocked) continue;
+            if (!skin.requirement) continue;
+
+            const req = skin.requirement;
+            let unlocked = false;
+
+            switch (req.type) {
+                case 'games':
+                    unlocked = this.stats.totalGames >= req.count;
+                    break;
+                case 'wins':
+                    unlocked = this.stats.totalWins >= req.count;
+                    break;
+                case 'maxMass':
+                    unlocked = (this.stats.maxMassEver || 0) >= req.count;
+                    break;
+                case 'achievements':
+                    const unlockedCount = Object.values(this.achievements).filter(a => a.unlocked).length;
+                    unlocked = unlockedCount >= req.count;
+                    break;
+                case 'achievement':
+                    unlocked = this.achievements[req.id] && this.achievements[req.id].unlocked;
+                    break;
+                case 'ad':
+                case 'pay':
+                    break;
+            }
+
+            if (unlocked) {
+                skin.unlocked = true;
+            }
+        }
     }
 
     updateSkills(dt) {
@@ -1711,6 +1796,59 @@ class Game {
         const window = document.getElementById('recharge-window');
         if (window) {
             window.classList.add('hidden');
+        }
+    }
+
+    openSkinWindow() {
+        const window = document.getElementById('skin-window');
+        const list = document.getElementById('skin-list');
+        list.innerHTML = '';
+
+        for (const id in this.skins) {
+            const skin = this.skins[id];
+            const item = document.createElement('div');
+            item.className = 'skin-item' + (skin.unlocked ? '' : ' locked') + (this.currentSkin === id ? ' selected' : '');
+            const bgStyle = skin.gradient ? 'linear-gradient(135deg, ' + skin.gradient[0] + ', ' + skin.gradient[1] + ')' : skin.color;
+            item.innerHTML = `
+                <div class="skin-item-color" style="background: ${bgStyle}"></div>
+                <div class="skin-item-name">${skin.unlocked ? skin.name : '🔒 ' + skin.name}</div>
+            `;
+            if (skin.unlocked) {
+                item.addEventListener('click', () => {
+                    this.selectSkin(id);
+                });
+            }
+            list.appendChild(item);
+        }
+
+        this.updateSkinPreview();
+        window.classList.remove('hidden');
+    }
+
+    closeSkinWindow() {
+        document.getElementById('skin-window').classList.add('hidden');
+    }
+
+    selectSkin(skinId) {
+        if (this.skins[skinId] && this.skins[skinId].unlocked) {
+            this.currentSkin = skinId;
+            if (this.player) {
+                const skin = this.skins[skinId];
+                this.player.color = skin.color;
+            }
+            this.openSkinWindow();
+        }
+    }
+
+    updateSkinPreview() {
+        const preview = document.getElementById('skin-preview-ball');
+        const skin = this.skins[this.currentSkin];
+        if (skin) {
+            if (skin.gradient) {
+                preview.style.background = 'linear-gradient(135deg, ' + skin.gradient[0] + ', ' + skin.gradient[1] + ')';
+            } else {
+                preview.style.background = skin.color;
+            }
         }
     }
 
