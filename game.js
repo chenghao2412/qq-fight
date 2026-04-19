@@ -495,7 +495,11 @@ class Blob {
 
         // 更新每个细胞
         for (const cell of this.cells) {
-            const maxSpeed = 3 * Math.pow(cell.mass, -0.15) * 2;
+            let speedMultiplier = 1;
+            if (this.isPlayer && this.game && this.game.skills.speed.active) {
+                speedMultiplier = 1.5;
+            }
+            const maxSpeed = 3 * Math.pow(cell.mass, -0.15) * 2 * speedMultiplier;
 
             // 计算移动方向
             let moveAngle = 0;
@@ -1087,7 +1091,6 @@ class Game {
 
         this.skins = { ...SKINS };
         this.currentSkin = 'default';
-        this.stats.maxMassEver = 0;
 
         this.timeLeft = this.timedDuration;
         this.enemySpawnTimer = 0;
@@ -1114,7 +1117,8 @@ class Game {
             consecutiveWins: 0,
             currentGameKills: 0,
             currentGameFoodEaten: 0,
-            timesEliminated: 0
+            timesEliminated: 0,
+            maxMassEver: 0
         };
         this.achievements = { ...ACHIEVEMENTS };
         this.pendingAchievements = [];
@@ -1538,12 +1542,7 @@ class Game {
             }
             this.stats.consecutiveWins = 0;
             this.stats.timesEliminated++;
-        }
             this.sound.playGameOverSound();
-            endReasonEl.textContent = '游戏结束';
-            endReasonEl.style.color = '#ff6b6b';
-            this.stats.consecutiveWins = 0;
-            this.stats.timesEliminated++;
         }
 
         document.getElementById('final-rank').textContent = rank + ' / ' + (this.blobs.filter(b => !b.eliminated).length);
