@@ -287,6 +287,20 @@ class ParticleSystem {
     }
 }
 
+// 成就定义
+const ACHIEVEMENTS = {
+    firstGame: { id: 'firstGame', name: '初出茅庐', desc: '首次开始游戏', unlocked: false, icon: '🎮' },
+    firstWin: { id: 'firstWin', name: '首战告捷', desc: '首次取得胜利', unlocked: false, icon: '🏆' },
+    firstKill: { id: 'firstKill', name: '消灭者', desc: '首次消灭一个敌人', unlocked: false, icon: '⚔️' },
+    eat50: { id: 'eat50', name: '大胃王', desc: '一次吃满 50 个食物', unlocked: false, icon: '🍽️' },
+    mass500: { id: 'mass500', name: '质量爆棚', desc: '质量达到 500', unlocked: false, icon: '💪' },
+    mass1000: { id: 'mass1000', name: '霸主诞生', desc: '质量达到 1000', unlocked: false, icon: '👑' },
+    split4: { id: 'split4', name: '分裂大师', desc: '一次分裂出 4 个细胞', unlocked: false, icon: '🔱' },
+    kill10: { id: 'kill10', name: '吞噬者', desc: '单局消灭 10 个敌人', unlocked: false, icon: '☠️' },
+    comeback: { id: 'comeback', name: '永不言败', desc: '被消灭 10 次后仍获得胜利', unlocked: false, icon: '🔥' },
+    streak3: { id: 'streak3', name: '常胜将军', desc: '连续获胜 3 局', unlocked: false, icon: '⭐' }
+};
+
 // 食物类
 class Food {
     constructor(x, y, mass = CONFIG.FOOD_MASS) {
@@ -1060,6 +1074,19 @@ class Game {
         this.sound = new SoundSystem();
         this.eatSoundCooldown = 0;
 
+        // 统计和成就
+        this.stats = {
+            totalGames: 0,
+            totalWins: 0,
+            totalKills: 0,
+            consecutiveWins: 0,
+            currentGameKills: 0,
+            currentGameFoodEaten: 0,
+            timesEliminated: 0
+        };
+        this.achievements = { ...ACHIEVEMENTS };
+        this.pendingAchievements = [];
+
         // 屏幕效果状态
         this.screenShake = { x: 0, y: 0, intensity: 0, duration: 0 };
         this.screenFlash = { alpha: 0, color: '#ff0000', duration: 0 };
@@ -1222,6 +1249,16 @@ class Game {
             const enabled = this.sound.toggle();
             document.getElementById('sound-toggle').textContent = enabled ? '🔊' : '🔇';
         });
+
+        // 成就按钮事件
+        document.getElementById('achievement-btn').addEventListener('click', () => {
+            this.openAchievementWindow();
+        });
+
+        // 成就窗口关闭事件
+        document.getElementById('achievement-close').addEventListener('click', () => {
+            this.closeAchievementWindow();
+        });
     }
 
     updateModeSettings() {
@@ -1269,6 +1306,10 @@ class Game {
 
         this.timeLeft = this.timedDuration;
 
+        this.stats.currentGameKills = 0;
+        this.stats.currentGameFoodEaten = 0;
+        this.stats.timesEliminated = 0;
+
         const pos = Utils.randomPosition();
         this.player = new Blob(playerName, pos.x, pos.y, '#4a9eff', true);
         this.blobs.push(this.player);
@@ -1291,6 +1332,7 @@ class Game {
         }
 
         this.gameRunning = true;
+        this.stats.totalGames++;
         this.sound.init();
         this.sound.resume();
         this.startTime = Date.now();
@@ -1333,13 +1375,20 @@ class Game {
             endReasonEl.textContent = '🎉 胜利！所有敌人已被消灭！';
             endReasonEl.style.color = '#4ecdc4';
             this.sound.playVictorySound();
+            this.stats.totalWins++;
+            this.stats.consecutiveWins++;
+            this.checkAchievements();
+            this.showAchievementNotification();
         } else if (this.timedMode && this.timeLeft <= 0) {
             endReasonEl.textContent = '⏰ 时间已到！';
             endReasonEl.style.color = '#f7dc6f';
+            this.stats.consecutiveWins = 0;
         } else {
             this.sound.playGameOverSound();
             endReasonEl.textContent = '游戏结束';
             endReasonEl.style.color = '#ff6b6b';
+            this.stats.consecutiveWins = 0;
+            this.stats.timesEliminated++;
         }
 
         document.getElementById('final-rank').textContent = rank + ' / ' + (this.blobs.filter(b => !b.eliminated).length);
@@ -1378,6 +1427,72 @@ class Game {
     triggerZoom(scale = 1.03, duration = 150) {
         this.screenZoom.targetScale = scale;
         this.screenZoom.duration = duration;
+    }
+
+    unlockAchievement(id) {
+        if (this.achievements[id] && !this.achievements[id].unlocked) {
+            this.achievements[id].unlocked = true;
+            this.pendingAchievements.push(this.achievements[id]);
+        }
+    }
+
+    checkAchievements() {
+        const a = this.achievements;
+        const s = this.stats;
+
+        if (s.totalGames >= 1) this.unlockAchievement('firstGame');
+        if (s.totalWins >= 1) this.unlockAchievement('firstWin');
+        if (s.totalKills >= 1) this.unlockAchievement('firstKill');
+        if (s.currentGameKills >= 10) this.unlockAchievement('kill10');
+        if (s.currentGameFoodEaten >= 50) this.unlockAchievement('eat50');
+        if (this.player && this.player.totalMass >= 500) this.unlockAchievement('mass500');
+        if (this.player && this.player.totalMass >= 1000) this.unlockAchievement('mass1000');
+        if (s.timesEliminated >= 10 && s.totalWins > 0) this.unlockAchievement('comeback');
+        if (s.consecutiveWins >= 3) this.unlockAchievement('streak3');
+    }
+
+    showAchievementNotification() {
+        if (this.pendingAchievements.length === 0) return;
+
+        const achievement = this.pendingAchievements.shift();
+        const notification = document.getElementById('achievement-notification');
+        notification.querySelector('.achievement-icon').textContent = achievement.icon;
+        notification.querySelector('.achievement-name').textContent = '🏆 ' + achievement.name;
+        notification.querySelector('.achievement-desc').textContent = achievement.desc;
+
+        notification.classList.remove('hidden');
+
+        setTimeout(() => {
+            notification.classList.add('hidden');
+            this.showAchievementNotification();
+        }, 3000);
+    }
+
+    openAchievementWindow() {
+        const window = document.getElementById('achievement-window');
+        const list = document.getElementById('achievement-list');
+        list.innerHTML = '';
+
+        for (const id in this.achievements) {
+            const a = this.achievements[id];
+            const item = document.createElement('div');
+            item.className = 'achievement-item' + (a.unlocked ? '' : ' locked');
+            item.innerHTML = `
+                <span class="achievement-item-icon">${a.unlocked ? a.icon : '🔒'}</span>
+                <div class="achievement-item-info">
+                    <div class="achievement-item-name">${a.name}</div>
+                    <div class="achievement-item-desc">${a.desc}</div>
+                </div>
+                <span class="achievement-item-status ${a.unlocked ? 'unlocked' : ''}">${a.unlocked ? '✅' : '⬜'}</span>
+            `;
+            list.appendChild(item);
+        }
+
+        window.classList.remove('hidden');
+    }
+
+    closeAchievementWindow() {
+        document.getElementById('achievement-window').classList.add('hidden');
     }
 
     openRechargeWindow() {
@@ -1466,6 +1581,7 @@ class Game {
                             this.sound.playEatSound();
                             this.eatSoundCooldown = 100;
                         }
+                        this.stats.currentGameFoodEaten++;
                         food.x = Utils.randomRange(0, CONFIG.MAP_WIDTH);
                         food.y = Utils.randomRange(0, CONFIG.MAP_HEIGHT);
                         food.radius = Utils.massToRadius(food.mass);
@@ -1502,6 +1618,8 @@ class Game {
                             // 记录消灭数
                             if (otherCell.mass < 1 && !other.isPlayer) {
                                 blob.enemiesDefeated++;
+                                this.stats.currentGameKills++;
+                                this.stats.totalKills++;
                                 if (blob.isPlayer) {
                                     this.sound.playKillSound();
                                 }
@@ -1692,6 +1810,10 @@ class Game {
             this.triggerShake(3, 100);
             this.triggerZoom(1.03, 150);
             this.sound.playSplitSound();
+            const newCells = this.player.cells.length - this.lastPlayerCellCount;
+            if (newCells >= 4) {
+                this.unlockAchievement('split4');
+            }
         }
         this.lastPlayerCellCount = this.player ? this.player.cells.length : 0;
 
