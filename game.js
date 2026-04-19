@@ -1087,6 +1087,14 @@ class Game {
         this.achievements = { ...ACHIEVEMENTS };
         this.pendingAchievements = [];
 
+        // 技能状态
+        this.skills = {
+            speed: { active: false, cooldown: 0, maxCooldown: 8000, duration: 0, maxDuration: 3000, icon: '⚡' },
+            shield: { active: false, cooldown: 0, maxCooldown: 15000, duration: 0, maxDuration: 5000, icon: '🛡️' },
+            teleport: { active: false, cooldown: 0, maxCooldown: 20000, icon: '✨' },
+            charge: { active: false, cooldown: 0, maxCooldown: 30000, icon: '🔋' }
+        };
+
         // 屏幕效果状态
         this.screenShake = { x: 0, y: 0, intensity: 0, duration: 0 };
         this.screenFlash = { alpha: 0, color: '#ff0000', duration: 0 };
@@ -1160,14 +1168,28 @@ class Game {
 
         // ESC 暂停功能
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                if (!this.gameRunning) return;
-                if (this.isPaused) {
-                    this.closePauseMenu();
-                    this.closeRechargeWindow();
-                } else {
-                    this.openPauseMenu();
-                }
+            if (!this.gameRunning || this.isPaused) return;
+            switch (e.key.toLowerCase()) {
+                case 'q':
+                    this.activateSkill('speed');
+                    break;
+                case 'w':
+                    this.activateSkill('shield');
+                    break;
+                case 'e':
+                    this.activateSkill('teleport');
+                    break;
+                case 'r':
+                    this.activateSkill('charge');
+                    break;
+                case 'escape':
+                    if (this.isPaused) {
+                        this.closePauseMenu();
+                        this.closeRechargeWindow();
+                    } else {
+                        this.openPauseMenu();
+                    }
+                    break;
             }
         });
 
@@ -1451,6 +1473,40 @@ class Game {
         if (s.consecutiveWins >= 3) this.unlockAchievement('streak3');
     }
 
+    updateSkills(dt) {
+        for (const skillId in this.skills) {
+            const skill = this.skills[skillId];
+            if (skill.cooldown > 0) {
+                skill.cooldown -= dt;
+            }
+            if (skill.duration > 0) {
+                skill.duration -= dt;
+                if (skill.duration <= 0) {
+                    skill.active = false;
+                }
+            }
+        }
+    }
+
+    updateSkillBar() {
+        for (const skillId in this.skills) {
+            const skill = this.skills[skillId];
+            const slot = document.querySelector(`.skill-slot[data-skill="${skillId}"]`);
+            if (!slot) continue;
+
+            slot.classList.toggle('active', skill.active);
+            slot.classList.toggle('cooldown', skill.cooldown > 0);
+            slot.classList.toggle('shield-active', skillId === 'shield' && skill.active);
+
+            const cooldownEl = slot.querySelector('.skill-cooldown');
+            if (skill.cooldown > 0) {
+                cooldownEl.textContent = Math.ceil(skill.cooldown / 1000) + 's';
+            } else {
+                cooldownEl.textContent = '';
+            }
+        }
+    }
+
     showAchievementNotification() {
         if (this.pendingAchievements.length === 0) return;
 
@@ -1466,6 +1522,69 @@ class Game {
             notification.classList.add('hidden');
             this.showAchievementNotification();
         }, 3000);
+    }
+
+    activateSkill(skillId) {
+        const skill = this.skills[skillId];
+        if (!skill || skill.cooldown > 0 || !this.player || this.player.eliminated) return false;
+
+        switch (skillId) {
+            case 'speed':
+                skill.active = true;
+                skill.duration = skill.maxDuration;
+                skill.cooldown = skill.maxCooldown;
+                return true;
+            case 'shield':
+                skill.active = true;
+                skill.duration = skill.maxDuration;
+                skill.cooldown = skill.maxCooldown;
+                return true;
+            case 'teleport':
+                skill.cooldown = skill.maxCooldown;
+                this.doTeleport();
+                return true;
+            case 'charge':
+                skill.cooldown = skill.maxCooldown;
+                this.doCharge();
+                return true;
+        }
+        return false;
+    }
+
+    doTeleport() {
+        if (!this.player) return;
+        const distance = 200;
+        const centerX = this.player.centerX;
+        const centerY = this.player.centerY;
+        const angle = Math.atan2(this.mouseY - window.innerHeight / 2, this.mouseX - window.innerWidth / 2);
+        const newCenterX = centerX + Math.cos(angle) * distance;
+        const newCenterY = centerY + Math.sin(angle) * distance;
+
+        const offsetX = newCenterX - centerX;
+        const offsetY = newCenterY - centerY;
+
+        for (const cell of this.player.cells) {
+            cell.x += offsetX;
+            cell.y += offsetY;
+            cell.x = Math.max(Utils.massToRadius(cell.mass), Math.min(CONFIG.MAP_WIDTH - Utils.massToRadius(cell.mass), cell.x));
+            cell.y = Math.max(Utils.massToRadius(cell.mass), Math.min(CONFIG.MAP_HEIGHT - Utils.massToRadius(cell.mass), cell.y));
+        }
+        this.player.updateMassProperties();
+    }
+
+    doCharge() {
+        if (!this.player) return;
+        const addMass = 50;
+        const massPerCell = addMass / this.player.cells.length;
+        for (const cell of this.player.cells) {
+            cell.mass += massPerCell;
+        }
+        this.player.updateMassProperties();
+        if (this.player) {
+            for (const cell of this.player.cells) {
+                this.particles.emit(cell.x, cell.y, 8, '#4a9eff', 5, 8, 300);
+            }
+        }
     }
 
     openAchievementWindow() {
@@ -1611,7 +1730,9 @@ class Game {
                         const dist = Utils.getDistance(cell, otherCell);
                         const myRadius = Utils.massToRadius(cell.mass);
 
-                        if (cell.mass > otherCell.mass * 1.2 && dist < myRadius) {
+                        // 检查护盾
+                        const isShielded = this.skills.shield.active;
+                        if (cell.mass > otherCell.mass * 1.2 && dist < myRadius && !isShielded) {
                             cell.mass += otherCell.mass * 0.8;
                             otherCell.mass *= 0.2;
 
@@ -1754,6 +1875,8 @@ class Game {
         // 更新粒子系统
         this.particles.update(dt);
         if (this.eatSoundCooldown > 0) this.eatSoundCooldown -= dt;
+        this.updateSkills(dt);
+        this.updateSkillBar();
 
         // 长按吐球
         if (this.isEjecting && this.player && !this.player.eliminated) {
@@ -1902,6 +2025,42 @@ class Game {
 
         // 绘制粒子效果
         this.particles.draw(this.ctx, viewX, viewY);
+
+        // 护盾效果
+        if (this.skills.shield.active && this.player && !this.player.eliminated) {
+            for (const cell of this.player.cells) {
+                const screenX = cell.x - viewX;
+                const screenY = cell.y - viewY;
+                const radius = Utils.massToRadius(cell.mass);
+
+                this.ctx.beginPath();
+                this.ctx.arc(screenX, screenY, radius + 8, 0, Math.PI * 2);
+                this.ctx.strokeStyle = 'rgba(78, 205, 196, 0.6)';
+                this.ctx.lineWidth = 4;
+                this.ctx.stroke();
+            }
+        }
+
+        // 加速效果
+        if (this.skills.speed.active && this.player && !this.player.eliminated) {
+            for (const cell of this.player.cells) {
+                const screenX = cell.x - viewX;
+                const screenY = cell.y - viewY;
+                const radius = Utils.massToRadius(cell.mass);
+
+                for (let i = 0; i < 3; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const dist = radius + 5 + Math.random() * 10;
+                    const sparkX = screenX + Math.cos(angle) * dist;
+                    const sparkY = screenY + Math.sin(angle) * dist;
+
+                    this.ctx.beginPath();
+                    this.ctx.arc(sparkX, sparkY, 2, 0, Math.PI * 2);
+                    this.ctx.fillStyle = 'rgba(255, 255, 100, ' + (0.5 + Math.random() * 0.5) + ')';
+                    this.ctx.fill();
+                }
+            }
+        }
 
         this.drawMinimap(viewX, viewY);
 

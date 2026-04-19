@@ -662,3 +662,71 @@ body {
 .achievement-item-status.unlocked {
     color: #4ecdc4;
 }
+
+/* 技能栏 */
+#skill-bar {
+    position: absolute;
+    bottom: 100px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 15px;
+    z-index: 50;
+}
+
+.skill-slot {
+    width: 60px;
+    height: 60px;
+    background: rgba(0, 0, 0, 0.6);
+    border: 2px solid #333;
+    border-radius: 10px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.skill-slot.active {
+    border-color: #4a9eff;
+    box-shadow: 0 0 15px rgba(74, 158, 255, 0.5);
+}
+
+.skill-slot.cooldown {
+    opacity: 0.5;
+}
+
+.skill-icon {
+    font-size: 28px;
+}
+
+.skill-key {
+    font-size: 10px;
+    color: #aaa;
+    position: absolute;
+    bottom: 3px;
+}
+
+.skill-cooldown {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.7);
+    border-radius: 8px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    color: white;
+}
+
+.skill-slot.cooldown .skill-cooldown {
+    display: flex;
+}
+
+.skill-slot.shield-active {
+    border-color: #4ecdc4;
+    box-shadow: 0 0 15px rgba(78, 205, 196, 0.5);
+}
