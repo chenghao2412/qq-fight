@@ -1,0 +1,1470 @@
+// 游戏配置
+const CONFIG = {
+    MAP_WIDTH: 2000,
+    MAP_HEIGHT: 2000,
+    INITIAL_MASS: 10,
+    DEFAULT_FOOD_COUNT: 300,
+    DEFAULT_BOT_COUNT: 15,
+    FOOD_MASS: 1,
+    MERGE_COOLDOWN: 10000,  // 分裂后 10 秒内不能合并
+    SPLIT_REPULSION_TIME: 2000,  // 分裂后排斥时间
+    MAX_CELLS: 8,
+    EJECT_MASS: 10,  // 吐出球的质量
+    EJECT_SPEED: 15,  // 吐出球的速度
+    COLORS: [
+        '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4',
+        '#FFEAA7', '#DDA0DD', '#98D8C8', '#F7DC6F',
+        '#BB8FCE', '#85C1E9', '#F8B500', '#00CED1'
+    ],
+    BOT_NAMES: [
+        '小白', '小黑', '大黄', '球球', '吃货',
+        '闪电', '旋风', '无敌', '霸主', '王者',
+        '星辰', '大海', '火焰', '冰雪', '雷电'
+    ],
+    VIEWPORT_PADDING: 200,
+    DEFAULT_TIMED_DURATION: 60,
+    DEFAULT_SPAWN_INTERVAL: 3000
+};
+
+// 工具函数
+const Utils = {
+    randomRange: (min, max) => Math.random() * (max - min) + min,
+    randomColor: () => CONFIG.COLORS[Math.floor(Math.random() * CONFIG.COLORS.length)],
+    randomPosition: () => ({
+        x: Utils.randomRange(0, CONFIG.MAP_WIDTH),
+        y: Utils.randomRange(0, CONFIG.MAP_HEIGHT)
+    }),
+    getDistance: (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
+    getDistanceSq: (a, b) => {
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        return dx * dx + dy * dy;
+    },
+    massToRadius: (mass) => Math.sqrt(mass * 100) * 0.5,
+    lerp: (a, b, t) => a + (b - a) * t
+};
+
+// 空间分区 - 优化碰撞检测
+class SpatialGrid {
+    constructor(cellSize = 100) {
+        this.cellSize = cellSize;
+        this.cells = new Map();
+    }
+
+    clear() {
+        this.cells.clear();
+    }
+
+    getKey(x, y) {
+        const gx = Math.floor(x / this.cellSize);
+        const gy = Math.floor(y / this.cellSize);
+        return `${gx},${gy}`;
+    }
+
+    add(item, x, y) {
+        const key = this.getKey(x, y);
+        if (!this.cells.has(key)) {
+            this.cells.set(key, []);
+        }
+        this.cells.get(key).push(item);
+    }
+
+    getNearby(x, y, radius) {
+        const results = [];
+        const minGx = Math.floor((x - radius) / this.cellSize);
+        const maxGx = Math.floor((x + radius) / this.cellSize);
+        const minGy = Math.floor((y - radius) / this.cellSize);
+        const maxGy = Math.floor((y + radius) / this.cellSize);
+
+        for (let gy = minGy; gy <= maxGy; gy++) {
+            for (let gx = minGx; gx <= maxGx; gx++) {
+                const key = `${gx},${gy}`;
+                const cell = this.cells.get(key);
+                if (cell) {
+                    results.push(...cell);
+                }
+            }
+        }
+        return results;
+    }
+}
+
+// 粒子类
+class Particle {
+    constructor(x, y, vx, vy, color, size, lifetime) {
+        this.x = x;
+        this.y = y;
+        this.vx = vx;
+        this.vy = vy;
+        this.color = color;
+        this.size = size;
+        this.lifetime = lifetime;
+        this.maxLifetime = lifetime;
+        this.trail = [];
+    }
+
+    update(dt) {
+        // 保存轨迹（最多5帧）
+        this.trail.push({ x: this.x, y: this.y });
+        if (this.trail.length > 5) this.trail.shift();
+
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vx *= 0.95;
+        this.vy *= 0.95;
+        this.lifetime -= dt;
+    }
+
+    draw(ctx, viewX, viewY) {
+        const alpha = Math.max(0, this.lifetime / this.maxLifetime);
+        const screenX = this.x - viewX;
+        const screenY = this.y - viewY;
+
+        // 绘制轨迹
+        for (let i = 0; i < this.trail.length; i++) {
+            const t = this.trail[i];
+            const trailAlpha = (i / this.trail.length) * alpha * 0.5;
+            ctx.beginPath();
+            ctx.arc(t.x - viewX, t.y - viewY, this.size * (i / this.trail.length), 0, Math.PI * 2);
+            ctx.fillStyle = this.color;
+            ctx.globalAlpha = trailAlpha;
+            ctx.fill();
+        }
+
+        // 绘制主粒子
+        ctx.beginPath();
+        ctx.arc(screenX, screenY, this.size * alpha, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.globalAlpha = alpha;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+    }
+
+    isDead() {
+        return this.lifetime <= 0;
+    }
+}
+
+// 粒子系统类
+class ParticleSystem {
+    constructor(maxParticles = 200) {
+        this.particles = [];
+        this.maxParticles = maxParticles;
+    }
+
+    emit(x, y, count, color, speed = 5, size = 5, lifetime = 300) {
+        for (let i = 0; i < count; i++) {
+            const angle = (Math.PI * 2 / count) * i + Math.random() * 0.5;
+            const vel = speed * (0.5 + Math.random() * 0.5);
+            this.particles.push(new Particle(
+                x, y,
+                Math.cos(angle) * vel,
+                Math.sin(angle) * vel,
+                color,
+                size * (0.5 + Math.random() * 0.5),
+                lifetime
+            ));
+        }
+        // 限制粒子数量
+        if (this.particles.length > this.maxParticles) {
+            this.particles = this.particles.slice(-this.maxParticles);
+        }
+    }
+
+    update(dt) {
+        for (const p of this.particles) {
+            p.update(dt);
+        }
+        this.particles = this.particles.filter(p => !p.isDead());
+    }
+
+    draw(ctx, viewX, viewY) {
+        for (const p of this.particles) {
+            p.draw(ctx, viewX, viewY);
+        }
+    }
+}
+
+// 食物类
+class Food {
+    constructor(x, y, mass = CONFIG.FOOD_MASS) {
+        this.x = x || Utils.randomRange(0, CONFIG.MAP_WIDTH);
+        this.y = y || Utils.randomRange(0, CONFIG.MAP_HEIGHT);
+        this.mass = mass;
+        this.color = Utils.randomColor();
+        this.radius = Utils.massToRadius(this.mass);
+        this.visible = true;
+    }
+
+    updateInView(viewX, viewY, viewWidth, viewHeight) {
+        const padding = CONFIG.VIEWPORT_PADDING;
+        this.visible = this.x >= viewX - padding &&
+                       this.x <= viewX + viewWidth + padding &&
+                       this.y >= viewY - padding &&
+                       this.y <= viewY + viewHeight + padding;
+    }
+
+    redraw(ctx, viewX, viewY) {
+        const screenX = this.x - viewX;
+        const screenY = this.y - viewY;
+
+        // 光晕效果
+        const glowGradient = ctx.createRadialGradient(screenX, screenY, this.radius * 0.5, screenX, screenY, this.radius * 1.8);
+        glowGradient.addColorStop(0, this.color);
+        glowGradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.beginPath();
+        ctx.arc(screenX, screenY, this.radius * 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = glowGradient;
+        ctx.globalAlpha = 0.25;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // 食物主体
+        ctx.beginPath();
+        ctx.arc(screenX, screenY, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+    }
+}
+
+// 球球类
+class Blob {
+    constructor(name, x, y, color, isPlayer = false) {
+        this.name = name;
+        this.color = color || Utils.randomColor();
+        this.isPlayer = isPlayer;
+        this.cells = [{
+            x: x || Utils.randomRange(0, CONFIG.MAP_WIDTH),
+            y: y || Utils.randomRange(0, CONFIG.MAP_HEIGHT),
+            mass: CONFIG.INITIAL_MASS,
+            vx: 0,
+            vy: 0,
+            mergeCooldown: 0
+        }];
+        this.score = 0;
+        this.eliminated = false;
+        this.totalMass = CONFIG.INITIAL_MASS;
+        this.centerX = this.cells[0].x;
+        this.centerY = this.cells[0].y;
+        this.enemiesDefeated = 0;
+        this.updateMassProperties();
+    }
+
+    updateMassProperties() {
+        this.totalMass = 0;
+        let sumX = 0, sumY = 0;
+        for (const cell of this.cells) {
+            this.totalMass += cell.mass;
+            sumX += cell.x * cell.mass;
+            sumY += cell.y * cell.mass;
+        }
+        if (this.totalMass > 0) {
+            this.centerX = sumX / this.totalMass;
+            this.centerY = sumY / this.totalMass;
+        }
+    }
+
+    split(targetX, targetY) {
+        // 检查细胞数量限制
+        if (this.cells.length >= CONFIG.MAX_CELLS) return;
+
+        // 只选择质量足够的细胞（不需要冷却）
+        const canSplitCells = this.cells.filter(cell => cell.mass >= 35);
+        if (canSplitCells.length === 0) return;
+
+        const availableSlots = CONFIG.MAX_CELLS - this.cells.length;
+        const cellsToSplit = Math.min(canSplitCells.length, availableSlots);
+
+        const newCells = [];
+        for (let i = 0; i < cellsToSplit; i++) {
+            const cell = canSplitCells[i];
+            const splitMass = cell.mass / 2;
+            cell.mass = splitMass;
+
+            const angle = Math.atan2(targetY - cell.y, targetX - cell.x);
+            const speed = 25;
+
+            // 计算新细胞位置：确保两个细胞有足够的初始距离
+            const cellRadius = Utils.massToRadius(splitMass);
+            const spawnDistance = cellRadius * 3;
+
+            newCells.push({
+                x: cell.x + Math.cos(angle) * spawnDistance,
+                y: cell.y + Math.sin(angle) * spawnDistance,
+                mass: splitMass,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                mergeCooldown: CONFIG.MERGE_COOLDOWN
+            });
+
+            // 原细胞也进入合并冷却，并获得反向速度
+            cell.mergeCooldown = CONFIG.MERGE_COOLDOWN;
+            cell.vx -= Math.cos(angle) * speed * 0.8;
+            cell.vy -= Math.sin(angle) * speed * 0.8;
+        }
+
+        if (newCells.length > 0) {
+            this.cells.push(...newCells);
+            this.updateMassProperties();
+        }
+    }
+
+    // 吐出质量球（左键）
+    eject(targetX, targetY) {
+        // 找到所有可以吐出的细胞（质量 > 20）
+        const canEjectCells = this.cells.filter(cell => cell.mass > CONFIG.EJECT_MASS + 10);
+        if (canEjectCells.length === 0) return [];
+
+        const ejectedMasses = [];
+
+        for (const canEjectCell of canEjectCells) {
+            // 计算吐出方向
+            const angle = Math.atan2(targetY - canEjectCell.y, targetX - canEjectCell.x);
+
+            // 从该细胞扣除质量
+            canEjectCell.mass -= CONFIG.EJECT_MASS;
+
+            // 创建吐出的质量球（生成在细胞边缘外，避免被自己立即吃掉）
+            const cellRadius = Utils.massToRadius(canEjectCell.mass);
+            const ejectRadius = Utils.massToRadius(CONFIG.EJECT_MASS);
+            const spawnDistance = cellRadius + ejectRadius + 5;
+
+            ejectedMasses.push({
+                x: canEjectCell.x + Math.cos(angle) * spawnDistance,
+                y: canEjectCell.y + Math.sin(angle) * spawnDistance,
+                mass: CONFIG.EJECT_MASS,
+                vx: Math.cos(angle) * CONFIG.EJECT_SPEED,
+                vy: Math.sin(angle) * CONFIG.EJECT_SPEED,
+                color: this.color,
+                isEjected: true,
+                owner: this,  // 记录所有者
+                lifetime: 30000  // 30 秒后消失
+            });
+        }
+
+        return ejectedMasses;
+    }
+
+    update(dt, mouseX, mouseY) {
+        // 更新细胞冷却时间
+        for (const cell of this.cells) {
+            if (cell.mergeCooldown > 0) {
+                cell.mergeCooldown -= dt;
+            }
+        }
+
+        // 细胞间排斥（分裂后短时间内）
+        this.handleSplitRepulsion(dt);
+
+        // 细胞间吸引
+        this.attractCells(dt);
+
+        // 更新每个细胞
+        for (const cell of this.cells) {
+            const maxSpeed = 3 * Math.pow(cell.mass, -0.15) * 2;
+
+            // 计算移动方向
+            let moveAngle = 0;
+            if (this.isPlayer && !this.eliminated) {
+                // 玩家：相对于屏幕中心
+                const angle = Math.atan2(mouseY - window.innerHeight / 2, mouseX - window.innerWidth / 2);
+                moveAngle = angle;
+            } else {
+                // Bot：朝向目标位置
+                const angle = Math.atan2(mouseY - cell.y, mouseX - cell.x);
+                moveAngle = angle;
+            }
+
+            // 应用加速度（质量越大加速度越小）
+            const accelerationMultiplier = Math.max(0.3, 1 - cell.mass / 500);
+            cell.vx += Math.cos(moveAngle) * 0.5 * accelerationMultiplier;
+            cell.vy += Math.sin(moveAngle) * 0.5 * accelerationMultiplier;
+
+            cell.vx *= 0.92;
+            cell.vy *= 0.92;
+
+            const speed = Math.hypot(cell.vx, cell.vy);
+            if (speed > maxSpeed) {
+                cell.vx = (cell.vx / speed) * maxSpeed;
+                cell.vy = (cell.vy / speed) * maxSpeed;
+            }
+
+            cell.x += cell.vx;
+            cell.y += cell.vy;
+
+            const radius = Utils.massToRadius(cell.mass);
+            cell.x = Math.max(radius, Math.min(CONFIG.MAP_WIDTH - radius, cell.x));
+            cell.y = Math.max(radius, Math.min(CONFIG.MAP_HEIGHT - radius, cell.y));
+        }
+
+        // 移除太小的细胞
+        this.cells = this.cells.filter(cell => cell.mass > 1);
+
+        // 合并重叠细胞
+        this.mergeOverlappingCells();
+
+        this.updateMassProperties();
+
+        if (this.cells.length === 0) {
+            this.eliminated = true;
+        }
+    }
+
+    // 处理分裂后细胞间的排斥力
+    handleSplitRepulsion(dt) {
+        if (this.cells.length < 2) return;
+
+        for (let i = 0; i < this.cells.length; i++) {
+            for (let j = i + 1; j < this.cells.length; j++) {
+                const c1 = this.cells[i];
+                const c2 = this.cells[j];
+
+                // 如果任一细胞刚分裂不久，施加强排斥力
+                if (c1.mergeCooldown > 0 || c2.mergeCooldown > 0) {
+                    const dx = c2.x - c1.x;
+                    const dy = c2.y - c1.y;
+                    const dist = Math.hypot(dx, dy);
+                    const minDist = Utils.massToRadius(c1.mass) + Utils.massToRadius(c2.mass);
+
+                    // 当细胞距离较近时施加更强的排斥力
+                    if (dist > 0 && dist < minDist * 2.5) {
+                        const force = (minDist * 2.5 - dist) / (minDist * 2.5) * 5;
+                        const nx = dx / dist;
+                        const ny = dy / dist;
+
+                        c1.vx -= nx * force;
+                        c1.vy -= ny * force;
+                        c2.vx += nx * force;
+                        c2.vy += ny * force;
+                    }
+                }
+            }
+        }
+    }
+
+    // 细胞间相互吸引
+    attractCells(dt) {
+        if (this.cells.length < 2) return;
+
+        for (let i = 0; i < this.cells.length; i++) {
+            for (let j = i + 1; j < this.cells.length; j++) {
+                const c1 = this.cells[i];
+                const c2 = this.cells[j];
+
+                // 如果任一细胞刚分裂不久，不施加吸引力
+                if (c1.mergeCooldown > 0 || c2.mergeCooldown > 0) continue;
+
+                const dx = c2.x - c1.x;
+                const dy = c2.y - c1.y;
+                const dist = Math.hypot(dx, dy);
+                const minDist = Utils.massToRadius(c1.mass) + Utils.massToRadius(c2.mass);
+
+                // 只有当细胞非常接近时才吸引（距离小于半径和的 1.2 倍）
+                if (dist > 0 && dist < minDist * 1.2) {
+                    // 减慢吸引速度
+                    const force = (minDist * 1.2 - dist) / (minDist * 1.2) * 0.1;
+                    const nx = dx / dist;
+                    const ny = dy / dist;
+
+                    c1.vx += nx * force;
+                    c1.vy += ny * force;
+                    c2.vx -= nx * force;
+                    c2.vy -= ny * force;
+                }
+            }
+        }
+    }
+
+    // 合并重叠细胞
+    mergeOverlappingCells() {
+        if (this.cells.length < 2) return;
+
+        let merged = true;
+        while (merged) {
+            merged = false;
+            for (let i = 0; i < this.cells.length && !merged; i++) {
+                for (let j = i + 1; j < this.cells.length && !merged; j++) {
+                    const c1 = this.cells[i];
+                    const c2 = this.cells[j];
+                    const dist = Utils.getDistance(c1, c2);
+                    const r1 = Utils.massToRadius(c1.mass);
+                    const r2 = Utils.massToRadius(c2.mass);
+
+                    // 检查合并冷却
+                    if (c1.mergeCooldown > 0 || c2.mergeCooldown > 0) continue;
+
+                    // 当两个细胞重叠度达到 50% 时才合并
+                    // 重叠度 = (r1 + r2 - dist) / (r1 + r2)
+                    const sumRadii = r1 + r2;
+                    const overlap = (sumRadii - dist) / sumRadii;
+
+                    // 需要 50% 重叠度才合并
+                    if (overlap > 0.5) {
+                        c1.mass += c2.mass;
+                        this.cells.splice(j, 1);
+                        merged = true;
+                    }
+                }
+            }
+        }
+    }
+
+    draw(ctx, viewX, viewY) {
+        const sortedCells = [...this.cells].sort((a, b) => b.mass - a.mass);
+
+        for (const cell of sortedCells) {
+            const screenX = cell.x - viewX;
+            const screenY = cell.y - viewY;
+            const radius = Utils.massToRadius(cell.mass);
+
+            ctx.beginPath();
+            ctx.arc(screenX, screenY, radius, 0, Math.PI * 2);
+            ctx.fillStyle = this.color;
+            ctx.fill();
+
+            ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            if (cell.mass > 15) {
+                ctx.fillStyle = 'white';
+                ctx.font = `bold ${Math.min(18, Math.max(10, radius * 0.4))}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.strokeStyle = 'black';
+                ctx.lineWidth = 0.3;
+                ctx.strokeText(this.name, screenX, screenY);
+                ctx.fillText(this.name, screenX, screenY);
+            }
+        }
+    }
+
+    isInView(viewX, viewY, viewWidth, viewHeight) {
+        const padding = CONFIG.VIEWPORT_PADDING;
+        for (const cell of this.cells) {
+            if (cell.x >= viewX - padding && cell.x <= viewX + viewWidth + padding &&
+                cell.y >= viewY - padding && cell.y <= viewY + viewHeight + padding) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+// Bot 类 - 决策树架构
+class Bot extends Blob {
+    constructor(name) {
+        const pos = Utils.randomPosition();
+        super(name, pos.x, pos.y, Utils.randomColor());
+        this.targetX = pos.x;
+        this.targetY = pos.y;
+        this.mouseX = pos.x;
+        this.mouseY = pos.y;
+        this.aiUpdateInterval = 50;  // 决策树架构需要更频繁的更新
+        this.aiUpdateTime = 0;
+        this.attackCooldown = 0;
+        this.state = 'wander';  // wander, chase, flee, eat
+        this.stateTimer = 0;
+    }
+
+    // 根决策方法 - 决策树入口
+    decideAction(allBlobs, foodGrid) {
+        // 第一优先级：检测威胁并逃跑
+        const threat = this.findThreat(allBlobs);
+        if (threat) {
+            this.state = 'flee';
+            this.fleeFrom(threat);
+            return;
+        }
+
+        // 第二优先级：追击猎物
+        const prey = this.findPrey(allBlobs);
+        if (prey) {
+            this.state = 'chase';
+            this.chasePrey(prey);
+            return;
+        }
+
+        // 第三优先级：寻找食物
+        const food = this.findNearestFood(foodGrid);
+        if (food) {
+            this.state = 'eat';
+            this.moveToFood(food);
+            return;
+        }
+
+        // 默认：随机游荡
+        this.state = 'wander';
+        this.wander();
+    }
+
+    // 威胁检测 - 查找比自己大 20% 且距离 < 600px 的威胁
+    findThreat(allBlobs) {
+        let nearestThreat = null;
+        let nearestDist = Infinity;
+
+        for (const other of allBlobs) {
+            if (other === this || other.eliminated) continue;
+
+            // 威胁条件：比我大 20% 以上
+            if (other.totalMass > this.totalMass * 1.2) {
+                const dist = Utils.getDistance(this, other);
+                if (dist < 600 && dist < nearestDist) {
+                    nearestDist = dist;
+                    nearestThreat = other;
+                }
+            }
+        }
+
+        return nearestThreat;
+    }
+
+    // 猎物检测 - 查找比自己小 20% 且距离 < 800px 的猎物
+    findPrey(allBlobs) {
+        let nearestPrey = null;
+        let nearestDist = Infinity;
+
+        for (const other of allBlobs) {
+            if (other === this || other.eliminated) continue;
+
+            // 猎物条件：比我小 20% 以上
+            if (this.totalMass > other.totalMass * 1.2) {
+                const dist = Utils.getDistance(this, other);
+                if (dist < 800 && dist < nearestDist) {
+                    nearestDist = dist;
+                    nearestPrey = other;
+                }
+            }
+        }
+
+        return nearestPrey;
+    }
+
+    // 逃跑行为 - 优先向地图边缘方向逃
+    fleeFrom(threat) {
+        const dist = Utils.getDistance(this, threat);
+
+        // 计算逃离方向（远离威胁）
+        const angle = Math.atan2(
+            this.centerY - threat.centerY,
+            this.centerX - threat.centerX
+        );
+
+        // 目标位置：沿逃离方向延伸至地图边缘
+        let targetX = this.centerX + Math.cos(angle) * 800;
+        let targetY = this.centerY + Math.sin(angle) * 800;
+
+        // 确保目标在地图边界内
+        targetX = Math.max(50, Math.min(CONFIG.MAP_WIDTH - 50, targetX));
+        targetY = Math.max(50, Math.min(CONFIG.MAP_HEIGHT - 50, targetY));
+
+        this.targetX = targetX;
+        this.targetY = targetY;
+
+        // 紧急逃跑条件：距离威胁 < 200px 且质量 >= 35，分裂加速逃跑
+        if (dist < 200 && this.attackCooldown <= 0) {
+            const canSplit = this.cells.some(c => c.mass >= 35);
+            if (canSplit && this.cells.length < CONFIG.MAX_CELLS) {
+                this.split(this.targetX, this.targetY);
+                this.attackCooldown = 3000;
+            }
+        }
+    }
+
+    // 追击行为 - 预判猎物移动方向
+    chasePrey(prey) {
+        const dist = Utils.getDistance(this, prey);
+
+        // 预判猎物移动方向（考虑猎物速度）
+        // 简单预测：沿猎物当前运动方向延伸
+        let predictedX = prey.centerX;
+        let predictedY = prey.centerY;
+
+        // 如果猎物有速度信息，进行预判
+        if (prey.velocityX !== undefined && prey.velocityY !== undefined) {
+            const predictionTime = dist / 200; // 预测时间与距离成比例
+            predictedX = prey.centerX + prey.velocityX * predictionTime * 10;
+            predictedY = prey.centerY + prey.velocityY * predictionTime * 10;
+        }
+
+        // 确保预测位置在地图内
+        predictedX = Math.max(50, Math.min(CONFIG.MAP_WIDTH - 50, predictedX));
+        predictedY = Math.max(50, Math.min(CONFIG.MAP_HEIGHT - 50, predictedY));
+
+        this.targetX = predictedX;
+        this.targetY = predictedY;
+
+        // 追击分裂条件：距离猎物 < 500px 且质量 >= 35，分裂追击
+        if (dist < 500 && this.attackCooldown <= 0) {
+            const canSplit = this.cells.some(c => c.mass >= 35);
+            if (canSplit && this.cells.length < CONFIG.MAX_CELLS) {
+                this.split(this.targetX, this.targetY);
+                this.attackCooldown = 2000;
+            }
+        }
+    }
+
+    // 寻找最近食物 - 范围 500px
+    findNearestFood(foodGrid) {
+        const nearbyFoods = foodGrid.getNearby(this.centerX, this.centerY, 500);
+        let nearestFood = null;
+        let nearestDist = Infinity;
+
+        for (const food of nearbyFoods) {
+            const dist = Utils.getDistance(this, food);
+            if (dist < nearestDist) {
+                nearestDist = dist;
+                nearestFood = food;
+            }
+        }
+
+        return nearestFood;
+    }
+
+    // 移动向食物
+    moveToFood(food) {
+        this.targetX = food.x;
+        this.targetY = food.y;
+    }
+
+    // 随机游荡
+    wander() {
+        if (this.stateTimer <= 0) {
+            // 随机选择地图上的一个点作为游荡目标
+            this.targetX = Utils.randomRange(100, CONFIG.MAP_WIDTH - 100);
+            this.targetY = Utils.randomRange(100, CONFIG.MAP_HEIGHT - 100);
+            this.stateTimer = Utils.randomRange(2000, 4000);
+        }
+    }
+
+    // 更新 AI 方法
+    updateAI(dt, allBlobs, foodGrid) {
+        this.aiUpdateTime -= dt;
+        if (this.attackCooldown > 0) this.attackCooldown -= dt;
+        if (this.stateTimer > 0) this.stateTimer -= dt;
+
+        // 决策树更新
+        if (this.aiUpdateTime <= 0) {
+            this.decideAction(allBlobs, foodGrid);
+            this.aiUpdateTime = this.aiUpdateInterval;
+        }
+
+        // 平滑转向目标
+        const dx = this.targetX - this.centerX;
+        const dy = this.targetY - this.centerY;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > 10) {
+            this.mouseX = this.centerX + (dx / dist) * Math.min(dist, 300);
+            this.mouseY = this.centerY + (dy / dist) * Math.min(dist, 300);
+        }
+    }
+}
+
+// 游戏主类
+class Game {
+    constructor() {
+        this.canvas = document.getElementById('game-canvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.minimap = document.getElementById('minimap');
+        this.minimapCtx = this.minimap.getContext('2d');
+
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+
+        this.mouseX = window.innerWidth / 2;
+        this.mouseY = window.innerHeight / 2;
+
+        this.setupInputs();
+        this.reset();
+        this.lastTime = performance.now();
+        this.gameRunning = false;
+        this.lastFpsTime = 0;
+
+        this.foodGrid = new SpatialGrid(150);
+
+        // 游戏设置
+        this.timedMode = false;
+        this.timedDuration = CONFIG.DEFAULT_TIMED_DURATION;
+        this.spawnInterval = CONFIG.DEFAULT_SPAWN_INTERVAL;
+        this.botCount = CONFIG.DEFAULT_BOT_COUNT;
+
+        this.timeLeft = this.timedDuration;
+        this.enemySpawnTimer = 0;
+
+        // 粒子系统
+        this.particles = new ParticleSystem();
+        this.lastPlayerCellCount = 0;
+
+        // 网格脉动
+        this.gridPulse = 0;
+
+        // 屏幕效果状态
+        this.screenShake = { x: 0, y: 0, intensity: 0, duration: 0 };
+        this.screenFlash = { alpha: 0, color: '#ff0000', duration: 0 };
+        this.screenZoom = { scale: 1, targetScale: 1, duration: 0 };
+
+        this.loop = this.loop.bind(this);
+        requestAnimationFrame(this.loop);
+    }
+
+    resize() {
+        this.canvas.width = window.innerWidth;
+        this.canvas.height = window.innerHeight;
+        this.minimap.width = 150;
+        this.minimap.height = 150;
+    }
+
+    setupInputs() {
+        document.addEventListener('mousemove', (e) => {
+            this.mouseX = e.clientX;
+            this.mouseY = e.clientY;
+        });
+
+        document.addEventListener('mousedown', (e) => {
+            if (!this.gameRunning) return;
+
+            if (e.button === 0 && this.player) {
+                // 左键：吐出质量球（所有符合条件的细胞同时吐球）
+                const viewX = this.player.centerX - this.canvas.width / 2;
+                const viewY = this.player.centerY - this.canvas.height / 2;
+                const targetX = viewX + e.clientX;
+                const targetY = viewY + e.clientY;
+                const ejectedArray = this.player.eject(targetX, targetY);
+                if (ejectedArray.length > 0) {
+                    this.ejectedMasses.push(...ejectedArray);
+                }
+            } else if (e.button === 2 && this.player) {
+                // 右键：分裂
+                const viewX = this.player.centerX - this.canvas.width / 2;
+                const viewY = this.player.centerY - this.canvas.height / 2;
+                const targetX = viewX + e.clientX;
+                const targetY = viewY + e.clientY;
+                this.player.split(targetX, targetY);
+            }
+        });
+
+        document.addEventListener('mouseup', (e) => {
+            if (e.button === 2 && this.player) {
+                e.preventDefault();
+            }
+        });
+
+        document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        // 模式切换
+        document.querySelectorAll('input[name="game-mode"]').forEach(radio => {
+            radio.addEventListener('change', () => this.updateModeSettings());
+        });
+
+        document.getElementById('start-btn').addEventListener('click', () => {
+            const name = document.getElementById('player-name').value.trim() || '玩家';
+            const mode = document.querySelector('input[name="game-mode"]:checked').value;
+            this.startGame(name, mode);
+        });
+
+        document.getElementById('restart-btn').addEventListener('click', () => {
+            document.getElementById('game-over-menu').classList.add('hidden');
+            document.getElementById('start-menu').classList.remove('hidden');
+        });
+    }
+
+    updateModeSettings() {
+        const mode = document.querySelector('input[name="game-mode"]:checked').value;
+        const timedSettings = document.getElementById('timed-settings');
+        const survivalSettings = document.getElementById('survival-settings');
+
+        if (mode === 'timed') {
+            timedSettings.classList.remove('hidden');
+            survivalSettings.classList.add('hidden');
+        } else {
+            timedSettings.classList.add('hidden');
+            survivalSettings.classList.remove('hidden');
+        }
+    }
+
+    reset() {
+        this.foods = [];
+        this.blobs = [];
+        this.ejectedMasses = [];  // 存储吐出的质量球
+        this.player = null;
+        this.gameRunning = false;
+        this.startTime = 0;
+        this.timedMode = false;
+        this.timeLeft = this.timedDuration;
+        this.enemySpawnTimer = 0;
+
+        for (let i = 0; i < CONFIG.DEFAULT_FOOD_COUNT; i++) {
+            this.foods.push(new Food());
+        }
+    }
+
+    startGame(playerName, mode) {
+        this.reset();
+        this.timedMode = mode === 'timed';
+
+        // 读取设置
+        if (this.timedMode) {
+            this.timedDuration = parseInt(document.getElementById('timed-duration').value) || CONFIG.DEFAULT_TIMED_DURATION;
+            this.spawnInterval = (parseInt(document.getElementById('spawn-interval').value) || 3) * 1000;
+            this.botCount = CONFIG.DEFAULT_BOT_COUNT;
+        } else {
+            this.botCount = parseInt(document.getElementById('bot-count').value) || CONFIG.DEFAULT_BOT_COUNT;
+        }
+
+        this.timeLeft = this.timedDuration;
+
+        const pos = Utils.randomPosition();
+        this.player = new Blob(playerName, pos.x, pos.y, '#4a9eff', true);
+        this.blobs.push(this.player);
+
+        for (let i = 0; i < this.botCount; i++) {
+            this.blobs.push(this.createBot());
+        }
+
+        document.getElementById('start-menu').classList.add('hidden');
+        document.getElementById('game-canvas').style.display = 'block';
+        document.getElementById('game-ui').style.display = 'block';
+
+        // 更新 UI 显示
+        const timerDisplay = document.getElementById('timer-display');
+        if (this.timedMode) {
+            timerDisplay.classList.remove('hidden');
+            document.getElementById('time-left').textContent = this.timeLeft;
+        } else {
+            timerDisplay.classList.add('hidden');
+        }
+
+        this.gameRunning = true;
+        this.startTime = Date.now();
+    }
+
+    createBot() {
+        const name = CONFIG.BOT_NAMES[Math.floor(Math.random() * CONFIG.BOT_NAMES.length)];
+        return new Bot(name + Math.floor(Math.random() * 100));
+    }
+
+    spawnEnemy() {
+        if (!this.player || this.player.eliminated) return;
+
+        const bot = this.createBot();
+        const playerMass = this.player.totalMass;
+        const botMass = Utils.randomRange(playerMass * 0.5, playerMass * 1.5);
+        bot.cells[0].mass = Math.max(10, botMass);
+        bot.updateMassProperties();
+        this.blobs.push(bot);
+    }
+
+    checkWinCondition() {
+        // 生存模式：检查是否还有敌人
+        const activeBots = this.blobs.filter(b => !b.isPlayer && !b.eliminated);
+        if (activeBots.length === 0 && this.blobs.length > 0) {
+            // 所有敌人被消灭，玩家胜利
+            return true;
+        }
+        return false;
+    }
+
+    gameOver(victory = false) {
+        this.gameRunning = false;
+
+        const rank = this.getRank();
+        const survivalTime = ((Date.now() - this.startTime) / 1000).toFixed(1);
+
+        const endReasonEl = document.getElementById('end-reason');
+        if (victory) {
+            endReasonEl.textContent = '🎉 胜利！所有敌人已被消灭！';
+            endReasonEl.style.color = '#4ecdc4';
+        } else if (this.timedMode && this.timeLeft <= 0) {
+            endReasonEl.textContent = '⏰ 时间已到！';
+            endReasonEl.style.color = '#f7dc6f';
+        } else {
+            endReasonEl.textContent = '游戏结束';
+            endReasonEl.style.color = '#ff6b6b';
+        }
+
+        document.getElementById('final-rank').textContent = rank + ' / ' + (this.blobs.filter(b => !b.eliminated).length);
+        document.getElementById('final-mass').textContent = Math.floor(this.player.totalMass);
+        document.getElementById('survival-time').textContent = survivalTime + '秒';
+
+        const defeatedEl = document.getElementById('enemies-defeated');
+        if (this.player) {
+            defeatedEl.classList.remove('hidden');
+            document.getElementById('defeated-count').textContent = this.player.enemiesDefeated;
+        } else {
+            defeatedEl.classList.add('hidden');
+        }
+
+        document.getElementById('game-over-menu').classList.remove('hidden');
+        document.getElementById('game-canvas').style.display = 'none';
+        document.getElementById('game-ui').style.display = 'none';
+    }
+
+    getRank() {
+        const sorted = [...this.blobs].filter(b => !b.eliminated).sort((a, b) => b.totalMass - a.totalMass);
+        return sorted.indexOf(this.player) + 1;
+    }
+
+    triggerShake(intensity = 3, duration = 100) {
+        this.screenShake.intensity = intensity;
+        this.screenShake.duration = duration;
+    }
+
+    triggerFlash(color = '#ff0000', duration = 200) {
+        this.screenFlash.color = color;
+        this.screenFlash.alpha = 0.5;
+        this.screenFlash.duration = duration;
+    }
+
+    triggerZoom(scale = 1.03, duration = 150) {
+        this.screenZoom.targetScale = scale;
+        this.screenZoom.duration = duration;
+    }
+
+    updateLeaderboard() {
+        const now = performance.now();
+        if (now - this.lastFpsTime < 500) return;
+        this.lastFpsTime = now;
+
+        const list = document.getElementById('leaderboard-list');
+        const sorted = [...this.blobs]
+            .filter(b => !b.eliminated)
+            .sort((a, b) => b.totalMass - a.totalMass)
+            .slice(0, 10);
+
+        list.innerHTML = sorted.map((blob, i) => `
+            <li style="${blob === this.player ? 'background: rgba(74, 158, 255, 0.5);' : ''}">
+                <span>${i + 1}. ${blob.name}</span>
+                <span>${Math.floor(blob.totalMass)}</span>
+            </li>
+        `).join('');
+
+        document.getElementById('mass').textContent = Math.floor(this.player.totalMass);
+        document.getElementById('rank').textContent = this.getRank() + ' / ' + this.blobs.filter(b => !b.eliminated).length;
+    }
+
+    checkCollisions() {
+        const eliminatedBots = [];
+
+        for (const blob of this.blobs) {
+            if (blob.eliminated) continue;
+
+            for (const cell of blob.cells) {
+                const radius = Utils.massToRadius(cell.mass);
+                const nearbyFoods = this.foodGrid.getNearby(cell.x, cell.y, radius + 20);
+                for (const food of nearbyFoods) {
+                    const dist = Utils.getDistance(cell, food);
+                    if (dist < radius + food.radius) {
+                        cell.mass += food.mass * 0.5;
+                        food.x = Utils.randomRange(0, CONFIG.MAP_WIDTH);
+                        food.y = Utils.randomRange(0, CONFIG.MAP_HEIGHT);
+                        food.radius = Utils.massToRadius(food.mass);
+                    }
+                }
+
+                // 吃吐出的质量球
+                for (let i = this.ejectedMasses.length - 1; i >= 0; i--) {
+                    const ejected = this.ejectedMasses[i];
+                    const ejectedRadius = Utils.massToRadius(ejected.mass);
+                    const dist = Utils.getDistance(cell, ejected);
+
+                    // 只要质量大于 10 就可以吃掉
+                    if (cell.mass >= 10 && dist < radius + ejectedRadius) {
+                        cell.mass += ejected.mass * 0.9;  // 获得 90% 的质量
+                        this.ejectedMasses.splice(i, 1);
+                    }
+                }
+            }
+
+            // 玩家之间的碰撞
+            for (const other of this.blobs) {
+                if (other === blob || other.eliminated) continue;
+
+                for (const cell of blob.cells) {
+                    for (const otherCell of other.cells) {
+                        const dist = Utils.getDistance(cell, otherCell);
+                        const myRadius = Utils.massToRadius(cell.mass);
+
+                        if (cell.mass > otherCell.mass * 1.2 && dist < myRadius) {
+                            cell.mass += otherCell.mass * 0.8;
+                            otherCell.mass *= 0.2;
+
+                            // 记录消灭数
+                            if (otherCell.mass < 1 && !other.isPlayer) {
+                                blob.enemiesDefeated++;
+                                if (!blob.isPlayer) {
+                                    eliminatedBots.push(other);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 检查淘汰
+        for (const blob of this.blobs) {
+            if (blob.cells.length === 0 && !blob.eliminated) {
+                blob.eliminated = true;
+                if (!blob.isPlayer) {
+                    // Bot 重生（生存模式下不重生如果被玩家吃掉）
+                    const wasEatenByPlayer = eliminatedBots.includes(blob);
+                    if (!this.timedMode && wasEatenByPlayer) {
+                        continue; // 被玩家消灭的 Bot 不重生
+                    }
+
+                    const pos = Utils.randomPosition();
+                    blob.cells.push({
+                        x: pos.x,
+                        y: pos.y,
+                        mass: CONFIG.INITIAL_MASS,
+                        vx: 0,
+                        vy: 0,
+                        mergeCooldown: 0
+                    });
+                    blob.eliminated = false;
+                    blob.updateMassProperties();
+                }
+            }
+        }
+
+        if (this.player && this.player.eliminated) {
+            this.triggerFlash('#ff0000', 200);
+            this.gameOver(false);
+        }
+    }
+
+    update() {
+        const now = performance.now();
+        const dt = Math.min(now - this.lastTime, 100);
+        this.lastTime = now;
+
+        if (!this.gameRunning) return;
+
+        // 重建食物网格供 AI 使用
+        this.foodGrid.clear();
+        for (const food of this.foods) {
+            this.foodGrid.add(food, food.x, food.y);
+        }
+
+        // 计时模式逻辑
+        if (this.timedMode) {
+            this.timeLeft -= dt / 1000;
+            if (this.timeLeft <= 0) {
+                this.timeLeft = 0;
+                this.gameOver(false);
+                return;
+            }
+            document.getElementById('time-left').textContent = Math.ceil(this.timeLeft);
+
+            // 生成敌人
+            this.enemySpawnTimer += dt;
+            if (this.enemySpawnTimer >= this.spawnInterval) {
+                this.enemySpawnTimer = 0;
+                this.spawnEnemy();
+            }
+        } else {
+            // 生存模式：检查胜利条件
+            if (this.checkWinCondition()) {
+                this.gameOver(true);
+                return;
+            }
+        }
+
+        for (const blob of this.blobs) {
+            if (blob.isPlayer) {
+                blob.update(dt, this.mouseX, this.mouseY);
+            } else if (blob instanceof Bot) {
+                blob.updateAI(dt, this.blobs, this.foodGrid);
+                blob.update(dt, blob.mouseX, blob.mouseY);
+            } else {
+                blob.update(dt, 0, 0);
+            }
+        }
+
+        // 更新吐出的质量球
+        for (let i = this.ejectedMasses.length - 1; i >= 0; i--) {
+            const ejected = this.ejectedMasses[i];
+
+            // 更新位置和寿命
+            ejected.x += ejected.vx;
+            ejected.y += ejected.vy;
+            ejected.lifetime -= dt;
+
+            // 边界限制
+            ejected.x = Math.max(0, Math.min(CONFIG.MAP_WIDTH, ejected.x));
+            ejected.y = Math.max(0, Math.min(CONFIG.MAP_HEIGHT, ejected.y));
+
+            // 速度衰减
+            ejected.vx *= 0.9;
+            ejected.vy *= 0.9;
+
+            // 寿命结束或时间到了就移除
+            if (ejected.lifetime <= 0 || ejected.mass < 0.1) {
+                this.ejectedMasses.splice(i, 1);
+            }
+        }
+
+        this.checkCollisions();
+
+        // 更新粒子系统
+        this.particles.update(dt);
+
+        // 更新网格脉动
+        this.gridPulse = (this.gridPulse + dt / 4000) % 1;
+
+        // 屏幕震动
+        if (this.screenShake.duration > 0) {
+            this.screenShake.duration -= dt;
+            this.screenShake.x = (Math.random() - 0.5) * this.screenShake.intensity * 2;
+            this.screenShake.y = (Math.random() - 0.5) * this.screenShake.intensity * 2;
+        } else {
+            this.screenShake.x = 0;
+            this.screenShake.y = 0;
+        }
+
+        // 屏幕闪烁
+        if (this.screenFlash.duration > 0) {
+            this.screenFlash.duration -= dt;
+            this.screenFlash.alpha = (this.screenFlash.duration / 200) * 0.5;
+        } else {
+            this.screenFlash.alpha = 0;
+        }
+
+        // 屏幕缩放
+        if (this.screenZoom.duration > 0) {
+            this.screenZoom.duration -= dt;
+            this.screenZoom.scale = this.screenZoom.targetScale;
+        } else {
+            this.screenZoom.scale = 1;
+        }
+
+        // 检测玩家分裂事件
+        if (this.player && this.player.cells.length > this.lastPlayerCellCount) {
+            for (let i = this.lastPlayerCellCount; i < this.player.cells.length; i++) {
+                const cell = this.player.cells[i];
+                this.particles.emit(cell.x, cell.y, 10, this.player.color, 8, 6, 300);
+            }
+            this.triggerShake(3, 100);
+            this.triggerZoom(1.03, 150);
+        }
+        this.lastPlayerCellCount = this.player ? this.player.cells.length : 0;
+
+        if (this.player && !this.player.eliminated) {
+            this.updateLeaderboard();
+        }
+    }
+
+    draw() {
+        // 保存上下文状态
+        this.ctx.save();
+
+        // 应用屏幕震动
+        if (this.screenShake.x !== 0 || this.screenShake.y !== 0) {
+            this.ctx.translate(this.screenShake.x, this.screenShake.y);
+        }
+
+        // 应用屏幕缩放（以画布中心为原点）
+        if (this.screenZoom.scale !== 1) {
+            const centerX = this.canvas.width / 2;
+            const centerY = this.canvas.height / 2;
+            this.ctx.translate(centerX, centerY);
+            this.ctx.scale(this.screenZoom.scale, this.screenZoom.scale);
+            this.ctx.translate(-centerX, -centerY);
+        }
+
+        this.ctx.fillStyle = '#1a1a2e';
+        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+        // 即使玩家被淘汰也应用屏幕效果并恢复上下文
+        if (!this.player || this.player.eliminated) {
+            this.ctx.restore();
+            // 屏幕边缘闪烁（玩家淘汰时也显示）
+            if (this.screenFlash.alpha > 0) {
+                const flashWidth = 50;
+                this.ctx.fillStyle = this.screenFlash.color;
+                this.ctx.globalAlpha = this.screenFlash.alpha;
+                this.ctx.fillRect(0, 0, this.canvas.width, flashWidth);
+                this.ctx.fillRect(0, this.canvas.height - flashWidth, this.canvas.width, flashWidth);
+                this.ctx.fillRect(0, 0, flashWidth, this.canvas.height);
+                this.ctx.fillRect(this.canvas.width - flashWidth, 0, flashWidth, this.canvas.height);
+                this.ctx.globalAlpha = 1;
+            }
+            return;
+        }
+
+        const viewX = this.player.centerX - this.canvas.width / 2;
+        const viewY = this.player.centerY - this.canvas.height / 2;
+
+        this.drawGrid(viewX, viewY);
+
+        for (const food of this.foods) {
+            food.updateInView(viewX, viewY, this.canvas.width, this.canvas.height);
+        }
+
+        for (const food of this.foods) {
+            if (food.visible) {
+                food.redraw(this.ctx, viewX, viewY);
+            }
+        }
+
+        // 绘制吐出的质量球
+        for (const ejected of this.ejectedMasses) {
+            const screenX = ejected.x - viewX;
+            const screenY = ejected.y - viewY;
+            const radius = Utils.massToRadius(ejected.mass);
+
+            // 只在视野内绘制
+            if (screenX >= -50 || screenX <= this.canvas.width + 50 ||
+                screenY >= -50 || screenY <= this.canvas.height + 50) {
+                this.ctx.beginPath();
+                this.ctx.arc(screenX, screenY, radius, 0, Math.PI * 2);
+                this.ctx.fillStyle = ejected.color;
+                this.ctx.fill();
+                this.ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+                this.ctx.lineWidth = 2;
+                this.ctx.stroke();
+            }
+        }
+
+        for (const blob of this.blobs) {
+            if (!blob.eliminated && blob.isInView(viewX, viewY, this.canvas.width, this.canvas.height)) {
+                blob.draw(this.ctx, viewX, viewY);
+            }
+        }
+
+        // 绘制粒子效果
+        this.particles.draw(this.ctx, viewX, viewY);
+
+        this.drawMinimap(viewX, viewY);
+
+        // 恢复上下文
+        this.ctx.restore();
+
+        // 屏幕边缘闪烁（在 canvas 上单独绘制，不受 ctx.restore 影响）
+        if (this.screenFlash.alpha > 0) {
+            const flashWidth = 50;
+            this.ctx.fillStyle = this.screenFlash.color;
+            this.ctx.globalAlpha = this.screenFlash.alpha;
+            // 上
+            this.ctx.fillRect(0, 0, this.canvas.width, flashWidth);
+            // 下
+            this.ctx.fillRect(0, this.canvas.height - flashWidth, this.canvas.width, flashWidth);
+            // 左
+            this.ctx.fillRect(0, 0, flashWidth, this.canvas.height);
+            // 右
+            this.ctx.fillRect(this.canvas.width - flashWidth, 0, flashWidth, this.canvas.height);
+            this.ctx.globalAlpha = 1;
+        }
+    }
+
+    drawGrid(viewX, viewY) {
+        // 基于脉动周期的透明度
+        const pulseAlpha = 0.06 + Math.sin(this.gridPulse * Math.PI * 2) * 0.02;
+        this.ctx.strokeStyle = `rgba(255, 255, 255, ${pulseAlpha})`;
+        this.ctx.lineWidth = 1;
+
+        const gridSize = 100;
+        const startX = Math.floor(viewX / gridSize) * gridSize;
+        const startY = Math.floor(viewY / gridSize) * gridSize;
+
+        for (let x = startX; x < viewX + this.canvas.width; x += gridSize) {
+            this.ctx.beginPath();
+            this.ctx.moveTo(x - viewX, 0);
+            this.ctx.lineTo(x - viewX, this.canvas.height);
+            this.ctx.stroke();
+        }
+
+        for (let y = startY; y < viewY + this.canvas.height; y += gridSize) {
+            this.ctx.beginPath();
+            this.ctx.moveTo(0, y - viewY);
+            this.ctx.lineTo(this.canvas.width, y - viewY);
+            this.ctx.stroke();
+        }
+
+        // 边界发光效果
+        this.ctx.save();
+        this.ctx.shadowColor = '#ff3333';
+        this.ctx.shadowBlur = 25;
+        this.ctx.strokeStyle = 'rgba(255, 80, 80, 0.9)';
+        this.ctx.lineWidth = 3;
+        this.ctx.strokeRect(-viewX, -viewY, CONFIG.MAP_WIDTH, CONFIG.MAP_HEIGHT);
+        this.ctx.restore();
+
+        // 渐变光晕边框
+        const borderWidth = 40;
+        const gradientSize = borderWidth;
+
+        // 上边渐变
+        let gradient = this.ctx.createLinearGradient(-viewX, -viewY, -viewX, -viewY + gradientSize);
+        gradient.addColorStop(0, 'rgba(255, 80, 80, 0.4)');
+        gradient.addColorStop(1, 'transparent');
+        this.ctx.fillStyle = gradient;
+        this.ctx.fillRect(-viewX, -viewY, CONFIG.MAP_WIDTH, gradientSize);
+
+        // 下边渐变
+        gradient = this.ctx.createLinearGradient(-viewX, -viewY + CONFIG.MAP_HEIGHT, -viewX, -viewY + CONFIG.MAP_HEIGHT - gradientSize);
+        gradient.addColorStop(0, 'rgba(255, 80, 80, 0.4)');
+        gradient.addColorStop(1, 'transparent');
+        this.ctx.fillStyle = gradient;
+        this.ctx.fillRect(-viewX, -viewY + CONFIG.MAP_HEIGHT - gradientSize, CONFIG.MAP_WIDTH, gradientSize);
+
+        // 左边渐变
+        gradient = this.ctx.createLinearGradient(-viewX, -viewY, -viewX + gradientSize, -viewY);
+        gradient.addColorStop(0, 'rgba(255, 80, 80, 0.4)');
+        gradient.addColorStop(1, 'transparent');
+        this.ctx.fillStyle = gradient;
+        this.ctx.fillRect(-viewX, -viewY, gradientSize, CONFIG.MAP_HEIGHT);
+
+        // 右边渐变
+        gradient = this.ctx.createLinearGradient(-viewX + CONFIG.MAP_WIDTH, -viewY, -viewX + CONFIG.MAP_WIDTH - gradientSize, -viewY);
+        gradient.addColorStop(0, 'rgba(255, 80, 80, 0.4)');
+        gradient.addColorStop(1, 'transparent');
+        this.ctx.fillStyle = gradient;
+        this.ctx.fillRect(-viewX + CONFIG.MAP_WIDTH - gradientSize, -viewY, gradientSize, CONFIG.MAP_HEIGHT);
+    }
+
+    drawMinimap(viewX, viewY) {
+        this.minimapCtx.fillStyle = '#1a1a2e';
+        this.minimapCtx.fillRect(0, 0, this.minimap.width, this.minimap.height);
+
+        const scaleX = this.minimap.width / CONFIG.MAP_WIDTH;
+        const scaleY = this.minimap.height / CONFIG.MAP_HEIGHT;
+
+        if (this.player && !this.player.eliminated) {
+            this.minimapCtx.fillStyle = '#4a9eff';
+            this.minimapCtx.beginPath();
+            this.minimapCtx.arc(this.player.centerX * scaleX, this.player.centerY * scaleY, 4, 0, Math.PI * 2);
+            this.minimapCtx.fill();
+        }
+
+        for (const blob of this.blobs) {
+            if (blob === this.player || blob.eliminated) continue;
+            this.minimapCtx.fillStyle = 'rgba(255, 100, 100, 0.7)';
+            this.minimapCtx.beginPath();
+            this.minimapCtx.arc(blob.centerX * scaleX, blob.centerY * scaleY, 3, 0, Math.PI * 2);
+            this.minimapCtx.fill();
+        }
+
+        this.minimapCtx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+        this.minimapCtx.lineWidth = 1;
+        this.minimapCtx.strokeRect(
+            Math.max(0, viewX * scaleX),
+            Math.max(0, viewY * scaleY),
+            Math.min(this.minimap.width, this.canvas.width * scaleX),
+            Math.min(this.minimap.height, this.canvas.height * scaleY)
+        );
+    }
+
+    loop() {
+        this.update();
+        this.draw();
+        requestAnimationFrame(this.loop);
+    }
+}
+
+// 启动游戏
+window.onload = () => {
+    const game = new Game();
+    game.updateModeSettings();
+};

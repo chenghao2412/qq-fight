@@ -1,0 +1,318 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    overflow: hidden;
+    background: #1a1a2e;
+}
+
+#game-container {
+    width: 100vw;
+    height: 100vh;
+    position: relative;
+}
+
+/* 开始菜单 */
+#start-menu {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    padding: 40px 60px;
+    border-radius: 20px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    text-align: center;
+    color: white;
+    z-index: 100;
+}
+
+#start-menu h1 {
+    font-size: 2.5em;
+    margin-bottom: 10px;
+    text-shadow: 0 0 20px rgba(100, 200, 255, 0.5);
+}
+
+#start-menu p {
+    color: #aaa;
+    margin-bottom: 30px;
+}
+
+.menu-options {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    margin-bottom: 30px;
+}
+
+.mode-select {
+    display: flex;
+    gap: 20px;
+    justify-content: center;
+}
+
+.mode-select label {
+    color: white;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.mode-select input[type="radio"] {
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+}
+
+#timed-settings, #survival-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 15px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+#timed-settings label, #survival-settings label {
+    color: white;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+#timed-settings input, #survival-settings input {
+    width: 80px;
+    padding: 8px 12px;
+    border: 2px solid #333;
+    border-radius: 5px;
+    background: #1a1a2e;
+    color: white;
+    font-size: 1em;
+}
+
+#timed-settings.hidden, #survival-settings.hidden {
+    display: none;
+}
+
+#player-name {
+    padding: 15px 25px;
+    font-size: 1.1em;
+    border: 2px solid #333;
+    border-radius: 10px;
+    background: #1a1a2e;
+    color: white;
+    outline: none;
+    transition: border-color 0.3s;
+}
+
+#player-name:focus {
+    border-color: #4a9eff;
+}
+
+#start-btn, #restart-btn {
+    padding: 15px 40px;
+    font-size: 1.2em;
+    background: linear-gradient(135deg, #4a9eff, #0066ff);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+    font-weight: bold;
+}
+
+#start-btn:hover, #restart-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 20px rgba(74, 158, 255, 0.4);
+}
+
+.instructions {
+    background: rgba(255, 255, 255, 0.05);
+    padding: 20px;
+    border-radius: 10px;
+    text-align: left;
+}
+
+.instructions h3 {
+    margin-bottom: 15px;
+    color: #4a9eff;
+}
+
+.instructions ul {
+    list-style: none;
+}
+
+.instructions li {
+    padding: 5px 0;
+    color: #ccc;
+}
+
+/* 游戏画布 */
+#game-canvas {
+    display: none;
+    width: 100%;
+    height: 100%;
+}
+
+/* 游戏 UI */
+#game-ui {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+#timer-display {
+    position: absolute;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.6);
+    padding: 15px 25px;
+    border-radius: 10px;
+    color: white;
+    font-size: 1.3em;
+}
+
+#timer-display strong {
+    color: #ff6b6b;
+}
+
+#timer-display.hidden {
+    display: none;
+}
+
+#score-display {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    background: rgba(0, 0, 0, 0.6);
+    padding: 15px 25px;
+    border-radius: 10px;
+    color: white;
+    font-size: 1.1em;
+}
+
+#score-display span {
+    display: block;
+    margin: 5px 0;
+}
+
+#score-display strong {
+    color: #4a9eff;
+}
+
+#leaderboard {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: rgba(0, 0, 0, 0.6);
+    padding: 15px 20px;
+    border-radius: 10px;
+    color: white;
+    min-width: 200px;
+}
+
+#leaderboard h4 {
+    margin-bottom: 10px;
+    text-align: center;
+    color: #4a9eff;
+}
+
+#leaderboard-list {
+    list-style: none;
+    counter-reset: leaderboard;
+}
+
+#leaderboard-list li {
+    padding: 5px 10px;
+    margin: 3px 0;
+    border-radius: 5px;
+    display: flex;
+    justify-content: space-between;
+}
+
+#leaderboard-list li:nth-child(1) { background: rgba(255, 215, 0, 0.3); }
+#leaderboard-list li:nth-child(2) { background: rgba(192, 192, 192, 0.3); }
+#leaderboard-list li:nth-child(3) { background: rgba(205, 127, 50, 0.3); }
+
+#minimap-container {
+    position: absolute;
+    bottom: 20px;
+    right: 20px;
+    background: rgba(0, 0, 0, 0.6);
+    padding: 10px;
+    border-radius: 10px;
+}
+
+#minimap {
+    display: block;
+    border-radius: 5px;
+}
+
+/* 游戏结束菜单 */
+#game-over-menu {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    padding: 40px 60px;
+    border-radius: 20px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    text-align: center;
+    color: white;
+    z-index: 100;
+}
+
+#game-over-menu h2 {
+    font-size: 2em;
+    margin-bottom: 20px;
+    color: #ff6b6b;
+}
+
+#game-over-menu #end-reason {
+    font-size: 1.3em;
+    color: #4ecdc4;
+    margin-bottom: 15px;
+}
+
+#game-over-menu p {
+    margin: 10px 0;
+    font-size: 1.1em;
+}
+
+#game-over-menu strong {
+    color: #4a9eff;
+}
+
+#game-over-menu button {
+    margin-top: 25px;
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* 网格背景动画 */
+.grid-background {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    background-size: 50px 50px;
+    pointer-events: none;
+}

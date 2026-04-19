@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>球球大作战</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="game-container">
+        <!-- 开始菜单 -->
+        <div id="start-menu">
+            <h1>🔵 球球大作战</h1>
+            <p>控制你的球球，吃掉别人，变大变强！</p>
+            <div class="menu-options">
+                <input type="text" id="player-name" placeholder="输入你的名字" maxlength="12">
+                <div class="mode-select">
+                    <label>
+                        <input type="radio" name="game-mode" value="survival" checked> 生存模式
+                    </label>
+                    <label>
+                        <input type="radio" name="game-mode" value="timed"> 计时模式
+                    </label>
+                </div>
+                <div id="timed-settings" class="hidden">
+                    <label>时间（秒）：<input type="number" id="timed-duration" value="60" min="30" max="300" step="10"></label>
+                    <label>敌人生成间隔（秒）：<input type="number" id="spawn-interval" value="3" min="1" max="10"></label>
+                </div>
+                <div id="survival-settings" class="hidden">
+                    <label>敌人数量：<input type="number" id="bot-count" value="15" min="5" max="50"></label>
+                </div>
+                <button id="start-btn">开始游戏</button>
+            </div>
+            <div class="instructions">
+                <h3>游戏说明</h3>
+                <ul>
+                    <li>🖱️ 鼠标控制移动方向</li>
+                    <li>🖱️ 左键吐出质量球（消耗 10 质量）</li>
+                    <li>🖱️ 右键分裂细胞（需要质量≥35）</li>
+                    <li>🟢 吃掉食物变大</li>
+                    <li>🔴 吃掉比你小的玩家</li>
+                    <li>💫 吃掉吐出的质量球恢复质量</li>
+                    <li>⚠️ 躲避比你大的玩家</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 游戏画布 -->
+        <canvas id="game-canvas"></canvas>
+
+        <!-- 游戏 UI -->
+        <div id="game-ui">
+            <div id="timer-display" class="hidden">
+                <span>剩余时间：<strong id="time-left">60</strong>s</span>
+            </div>
+            <div id="score-display">
+                <span>质量：<strong id="mass">10</strong></span>
+                <span>排名：<strong id="rank">-</strong></span>
+            </div>
+            <div id="leaderboard">
+                <h4>排行榜</h4>
+                <ol id="leaderboard-list"></ol>
+            </div>
+            <div id="minimap-container">
+                <canvas id="minimap"></canvas>
+            </div>
+        </div>
+
+        <!-- 游戏结束菜单 -->
+        <div id="game-over-menu" class="hidden">
+            <h2>游戏结束</h2>
+            <p id="end-reason">胜利！</p>
+            <p>最终排名：<strong id="final-rank">-</strong></p>
+            <p>最终质量：<strong id="final-mass">-</strong></p>
+            <p>存活时间：<strong id="survival-time">-</strong></p>
+            <p id="enemies-defeated" class="hidden">消灭敌人：<strong id="defeated-count">-</strong></p>
+            <button id="restart-btn">再来一局</button>
+        </div>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>
