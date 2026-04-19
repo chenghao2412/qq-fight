@@ -569,33 +569,147 @@ class Bot extends Blob {
 
     // 根决策方法 - 决策树入口
     decideAction(allBlobs, foodGrid) {
-        // 第一优先级：检测威胁并逃跑
+        const threat = this.findThreat(allBlobs);
+        const prey = this.findPrey(allBlobs);
+
+        // 霸主策略 (>200)
+        if (this.totalMass > 200) {
+            if (prey) return this.aggressiveChase(prey, allBlobs);
+            if (threat && this.totalMass > threat.totalMass * 1.5) {
+                this.state = 'ignore';
+                return; // 无视小威胁
+            }
+            return this.huntAll(allBlobs, foodGrid);
+        }
+
+        // 激进策略 (>100)
+        if (this.totalMass > 100) {
+            if (threat) return this.fleeFrom(threat);
+            if (prey) return this.chasePrey(prey);
+            return this.findFood(foodGrid);
+        }
+
+        // 平衡策略 (30-100)
+        if (this.totalMass > 30) {
+            if (threat) return this.fleeFrom(threat);
+            if (prey && prey.totalMass < this.totalMass * 0.7) return this.chasePrey(prey);
+
+            // 骚扰玩家
+            const player = allBlobs.find(b => b.isPlayer && !b.eliminated);
+            if (player && this.attackCooldown <= 0) {
+                const distToPlayer = Utils.getDistance(this, player);
+                if (distToPlayer < 400) {
+                    // 向玩家方向吐出质量球阻挡
+                    const canEjectCells = this.cells.filter(c => c.mass > CONFIG.EJECT_MASS + 10);
+                    if (canEjectCells.length > 0) {
+                        const cell = canEjectCells[0];
+                        const angle = Math.atan2(player.centerY - cell.y, player.centerX - cell.x);
+                        const cellRadius = Utils.massToRadius(cell.mass);
+                        const ejectRadius = Utils.massToRadius(CONFIG.EJECT_MASS);
+                        const spawnDistance = cellRadius + ejectRadius + 5;
+
+                        if (this.pendingEject) {
+                            this.pendingEject = null;
+                        }
+                        this.pendingEject = {
+                            x: cell.x + Math.cos(angle) * spawnDistance,
+                            y: cell.y + Math.sin(angle) * spawnDistance,
+                            mass: CONFIG.EJECT_MASS,
+                            vx: Math.cos(angle) * CONFIG.EJECT_SPEED,
+                            vy: Math.sin(angle) * CONFIG.EJECT_SPEED,
+                            color: this.color,
+                            isEjected: true,
+                            owner: this,
+                            lifetime: 30000
+                        };
+                        this.attackCooldown = 3000;
+                    }
+                }
+            }
+
+            return this.findFood(foodGrid);
+        }
+
+        // 保守策略 (<30)
+        return this.carefulSurvival(allBlobs, foodGrid);
+    }
+
+    // 霸主追击：追击所有可吃的目标
+    aggressiveChase(prey, allBlobs) {
+        this.state = 'aggressive';
+
+        // 协作战术检测
+        const nearbyAllies = allBlobs.filter(b =>
+            b !== this && !b.eliminated && b.totalMass > 80 &&
+            Utils.getDistance(this, b) < 400
+        );
+
+        let targetX, targetY;
+        if (nearbyAllies.length >= 2) {
+            // 有队友，尝试包围 - 从不同角度接近猎物
+            const allyIndex = nearbyAllies.findIndex(a => a === this) % 3;
+            const angles = [0, Math.PI * 2 / 3, Math.PI * 4 / 3];
+            const baseAngle = Math.atan2(prey.centerY - this.centerY, prey.centerX - this.centerX);
+            const angle = baseAngle + angles[allyIndex];
+            targetX = prey.centerX + Math.cos(angle) * 150;
+            targetY = prey.centerY + Math.sin(angle) * 150;
+        } else {
+            // 单打，预判追击
+            let preyVx = prey.cells[0] ? prey.cells[0].vx || 0 : 0;
+            let preyVy = prey.cells[0] ? prey.cells[0].vy || 0 : 0;
+            const dist = Utils.getDistance(this, prey);
+            const predictionTime = Math.min(500, Math.max(100, dist / 5));
+            targetX = prey.centerX + preyVx * predictionTime * 0.1;
+            targetY = prey.centerY + preyVy * predictionTime * 0.1;
+        }
+
+        this.targetX = Math.max(50, Math.min(CONFIG.MAP_WIDTH - 50, targetX));
+        this.targetY = Math.max(50, Math.min(CONFIG.MAP_HEIGHT - 50, targetY));
+        this.stateTimer = 200;
+    }
+
+    // 狩猎所有可吃目标
+    huntAll(allBlobs, foodGrid) {
+        this.state = 'hunt';
+        // 找最小可吃的猎物
+        let target = null;
+        let minDist = Infinity;
+        for (const blob of allBlobs) {
+            if (blob === this || blob.eliminated) continue;
+            if (this.totalMass > blob.totalMass * 1.2) {
+                const dist = Utils.getDistance(this, blob);
+                if (dist < minDist) {
+                    minDist = dist;
+                    target = blob;
+                }
+            }
+        }
+        if (target) {
+            this.targetX = target.centerX;
+            this.targetY = target.centerY;
+        } else {
+            return this.findFood(foodGrid);
+        }
+        this.stateTimer = 500;
+    }
+
+    // 保守生存：躲避一切，专注吃食物
+    carefulSurvival(allBlobs, foodGrid) {
+        this.state = 'careful';
+        // 优先躲避威胁
         const threat = this.findThreat(allBlobs);
         if (threat) {
-            this.state = 'flee';
-            this.fleeFrom(threat);
+            const angle = Math.atan2(this.centerY - threat.centerY, this.centerX - threat.centerX);
+            // 向威胁反方向逃跑
+            this.targetX = this.centerX + Math.cos(angle) * 500;
+            this.targetY = this.centerY + Math.sin(angle) * 500;
+            this.targetX = Math.max(50, Math.min(CONFIG.MAP_WIDTH - 50, this.targetX));
+            this.targetY = Math.max(50, Math.min(CONFIG.MAP_HEIGHT - 50, this.targetY));
+            this.stateTimer = 300;
             return;
         }
-
-        // 第二优先级：追击猎物
-        const prey = this.findPrey(allBlobs);
-        if (prey) {
-            this.state = 'chase';
-            this.chasePrey(prey);
-            return;
-        }
-
-        // 第三优先级：寻找食物
-        const food = this.findNearestFood(foodGrid);
-        if (food) {
-            this.state = 'eat';
-            this.moveToFood(food);
-            return;
-        }
-
-        // 默认：随机游荡
-        this.state = 'wander';
-        this.wander();
+        // 寻找食物
+        return this.findFood(foodGrid);
     }
 
     // 威胁检测 - 查找比自己大 20% 且距离 < 600px 的威胁
@@ -640,6 +754,25 @@ class Bot extends Blob {
         return nearestPrey;
     }
 
+    // 智能分裂评估 - 根据战场情况决定分裂策略
+    evaluateSplitOpportunity(prey) {
+        if (!prey) return 0;
+
+        const massRatio = this.totalMass / prey.totalMass;
+        const dist = Utils.getDistance(this, prey);
+
+        // 太危险，不分裂
+        if (massRatio < 1.2) return 0;
+
+        // 距离近且质量优势明显，分裂多个
+        if (dist < 300 && massRatio > 2) {
+            return Math.min(CONFIG.MAX_CELLS - this.cells.length, 3);
+        } else if (dist < 500 && massRatio > 1.5) {
+            return Math.min(CONFIG.MAX_CELLS - this.cells.length, 2);
+        }
+        return 0;
+    }
+
     // 逃跑行为 - 优先向地图边缘方向逃
     fleeFrom(threat) {
         const dist = Utils.getDistance(this, threat);
@@ -671,37 +804,30 @@ class Bot extends Blob {
         }
     }
 
-    // 追击行为 - 预判猎物移动方向
     chasePrey(prey) {
+        this.state = 'chase';
+        // 获取猎物速度
+        let preyVx = 0, preyVy = 0;
+        if (prey.cells.length > 0) {
+            preyVx = prey.cells[0].vx || 0;
+            preyVy = prey.cells[0].vy || 0;
+        }
+
+        // 计算距离
         const dist = Utils.getDistance(this, prey);
 
-        // 预判猎物移动方向（考虑猎物速度）
-        // 简单预测：沿猎物当前运动方向延伸
-        let predictedX = prey.centerX;
-        let predictedY = prey.centerY;
+        // 预判时间：距离越远预判越长（100-500ms）
+        const predictionTime = Math.min(500, Math.max(100, dist / 5));
 
-        // 如果猎物有速度信息，进行预判
-        if (prey.velocityX !== undefined && prey.velocityY !== undefined) {
-            const predictionTime = dist / 200; // 预测时间与距离成比例
-            predictedX = prey.centerX + prey.velocityX * predictionTime * 10;
-            predictedY = prey.centerY + prey.velocityY * predictionTime * 10;
-        }
+        // 预判位置 = 当前位置 + 速度 * 预判时间
+        this.targetX = prey.centerX + preyVx * predictionTime * 0.1;
+        this.targetY = prey.centerY + preyVy * predictionTime * 0.1;
 
-        // 确保预测位置在地图内
-        predictedX = Math.max(50, Math.min(CONFIG.MAP_WIDTH - 50, predictedX));
-        predictedY = Math.max(50, Math.min(CONFIG.MAP_HEIGHT - 50, predictedY));
+        // 确保目标在地图内
+        this.targetX = Math.max(50, Math.min(CONFIG.MAP_WIDTH - 50, this.targetX));
+        this.targetY = Math.max(50, Math.min(CONFIG.MAP_HEIGHT - 50, this.targetY));
 
-        this.targetX = predictedX;
-        this.targetY = predictedY;
-
-        // 追击分裂条件：距离猎物 < 500px 且质量 >= 35，分裂追击
-        if (dist < 500 && this.attackCooldown <= 0) {
-            const canSplit = this.cells.some(c => c.mass >= 35);
-            if (canSplit && this.cells.length < CONFIG.MAX_CELLS) {
-                this.split(this.targetX, this.targetY);
-                this.attackCooldown = 2000;
-            }
-        }
+        this.stateTimer = 300;
     }
 
     // 寻找最近食物 - 范围 500px
@@ -719,6 +845,18 @@ class Bot extends Blob {
         }
 
         return nearestFood;
+    }
+
+    // 寻找食物（供 decideAction 使用）
+    findFood(foodGrid) {
+        const food = this.findNearestFood(foodGrid);
+        if (food) {
+            this.state = 'eat';
+            this.moveToFood(food);
+        } else {
+            this.state = 'wander';
+            this.wander();
+        }
     }
 
     // 移动向食物
@@ -747,6 +885,20 @@ class Bot extends Blob {
         if (this.aiUpdateTime <= 0) {
             this.decideAction(allBlobs, foodGrid);
             this.aiUpdateTime = this.aiUpdateInterval;
+        }
+
+        // 智能分裂逻辑 - 基于猎物评估
+        if (this.attackCooldown <= 0) {
+            const prey = this.findPrey(allBlobs);
+            if (prey) {
+                const splitCount = this.evaluateSplitOpportunity(prey);
+                if (splitCount > 0) {
+                    for (let i = 0; i < splitCount; i++) {
+                        this.split(prey.centerX, prey.centerY);
+                    }
+                    this.attackCooldown = 2000;
+                }
+            }
         }
 
         // 平滑转向目标
@@ -804,6 +956,10 @@ class Game {
         this.screenFlash = { alpha: 0, color: '#ff0000', duration: 0 };
         this.screenZoom = { scale: 1, targetScale: 1, duration: 0 };
 
+        // 长按吐球状态
+        this.isEjecting = false;
+        this.ejectCooldown = 0;
+
         this.loop = this.loop.bind(this);
         requestAnimationFrame(this.loop);
     }
@@ -825,15 +981,8 @@ class Game {
             if (!this.gameRunning) return;
 
             if (e.button === 0 && this.player) {
-                // 左键：吐出质量球（所有符合条件的细胞同时吐球）
-                const viewX = this.player.centerX - this.canvas.width / 2;
-                const viewY = this.player.centerY - this.canvas.height / 2;
-                const targetX = viewX + e.clientX;
-                const targetY = viewY + e.clientY;
-                const ejectedArray = this.player.eject(targetX, targetY);
-                if (ejectedArray.length > 0) {
-                    this.ejectedMasses.push(...ejectedArray);
-                }
+                // 左键：长按吐球
+                this.isEjecting = true;
             } else if (e.button === 2 && this.player) {
                 // 右键：分裂
                 const viewX = this.player.centerX - this.canvas.width / 2;
@@ -845,6 +994,9 @@ class Game {
         });
 
         document.addEventListener('mouseup', (e) => {
+            if (e.button === 0 && this.player) {
+                this.isEjecting = false;
+            }
             if (e.button === 2 && this.player) {
                 e.preventDefault();
             }
@@ -1182,6 +1334,16 @@ class Game {
             }
         }
 
+        // 处理 Bot 的 pendingEject
+        if (this.player && !this.player.eliminated) {
+            for (const blob of this.blobs) {
+                if (blob instanceof Bot && blob.pendingEject) {
+                    this.ejectedMasses.push(blob.pendingEject);
+                    blob.pendingEject = null;
+                }
+            }
+        }
+
         // 更新吐出的质量球
         for (let i = this.ejectedMasses.length - 1; i >= 0; i--) {
             const ejected = this.ejectedMasses[i];
@@ -1209,6 +1371,22 @@ class Game {
 
         // 更新粒子系统
         this.particles.update(dt);
+
+        // 长按吐球
+        if (this.isEjecting && this.player && !this.player.eliminated) {
+            this.ejectCooldown -= dt;
+            if (this.ejectCooldown <= 0) {
+                const viewX = this.player.centerX - this.canvas.width / 2;
+                const viewY = this.player.centerY - this.canvas.height / 2;
+                const targetX = viewX + this.mouseX;
+                const targetY = viewY + this.mouseY;
+                const ejected = this.player.eject(targetX, targetY);
+                if (ejected.length > 0) {
+                    this.ejectedMasses.push(...ejected);
+                    this.ejectCooldown = 200;
+                }
+            }
+        }
 
         // 更新网格脉动
         this.gridPulse = (this.gridPulse + dt / 4000) % 1;
