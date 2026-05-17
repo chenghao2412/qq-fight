@@ -1,0 +1,13 @@
+# Local assistant/tooling state
+.claude/
+.codex/
+.playwright-mcp/
+
+# Dependencies installed only for local browser testing
+node_modules/
+.package-lock.json
+package-lock.json
+
+# OS/editor noise
+.DS_Store
+Thumbs.db

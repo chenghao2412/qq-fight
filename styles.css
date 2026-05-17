@@ -14,44 +14,51 @@ body {
     width: 100vw;
     height: 100vh;
     position: relative;
+    overflow: auto;
 }
 
 /* 开始菜单 */
 #start-menu {
     position: absolute;
-    top: 50%;
+    top: 24px;
     left: 50%;
-    transform: translate(-50%, -50%);
+    transform: translateX(-50%);
+    width: min(92vw, 675px);
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
     background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-    padding: 40px 60px;
+    padding: 28px 48px;
     border-radius: 20px;
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
     text-align: center;
     color: white;
     z-index: 100;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(74, 158, 255, 0.55) rgba(255, 255, 255, 0.06);
 }
 
 #start-menu h1 {
-    font-size: 2.5em;
+    font-size: clamp(2em, 4vw, 2.5em);
     margin-bottom: 10px;
     text-shadow: 0 0 20px rgba(100, 200, 255, 0.5);
 }
 
 #start-menu p {
     color: #aaa;
-    margin-bottom: 30px;
+    margin-bottom: 20px;
 }
 
 .menu-options {
     display: flex;
     flex-direction: column;
-    gap: 15px;
-    margin-bottom: 30px;
+    gap: 14px;
+    margin-bottom: 22px;
 }
 
 .mode-select {
     display: flex;
-    gap: 20px;
+    flex-wrap: wrap;
+    gap: 12px 20px;
     justify-content: center;
 }
 
@@ -134,7 +141,7 @@ body {
 
 .instructions {
     background: rgba(255, 255, 255, 0.05);
-    padding: 20px;
+    padding: 18px 20px;
     border-radius: 10px;
     text-align: left;
 }
